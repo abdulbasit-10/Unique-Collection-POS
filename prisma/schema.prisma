@@ -1,0 +1,351 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "./generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Unit {
+  PIECE
+  METER
+}
+
+enum MovementType {
+  PURCHASE
+  PURCHASE_RETURN
+  SALE
+  SALE_RETURN
+  ADJUSTMENT
+  WEBSITE_ORDER
+}
+
+enum StockCondition {
+  SELLABLE
+  DAMAGED
+}
+
+model Location {
+  id        String          @id @default(uuid())
+  name      String
+  rolls     FabricRoll[]
+  shifts    CounterShift[]
+  counters  RegisteredCounter[]
+  movements StockMovement[]
+  sales     Sale[]
+}
+
+model Category {
+  id            String    @id @default(uuid())
+  name          String    @unique
+  unit          Unit
+  attributeKeys String[]
+  returnDays    Int @default(7)
+  refundsAllowed Boolean @default(true)
+  articles      Article[]
+}
+
+model Brand {
+  id       String    @id @default(uuid())
+  name     String    @unique
+  articles Article[]
+}
+
+model Collection {
+  id       String    @id @default(uuid())
+  name     String
+  season   String
+  year     Int
+  articles Article[]
+}
+
+model Article {
+  id                 String      @id @default(uuid())
+  designNumber       String      @unique
+  name               String
+  retailPricePaisa   BigInt
+  costPricePaisa     BigInt
+  taxBasisPoints     Int @default(0)
+  pctCode            String?
+  reorderLevel       Decimal     @default(0) @db.Decimal(10, 2)
+  categoryId         String
+  brandId            String?
+  collectionId       String?
+  category           Category    @relation(fields: [categoryId], references: [id])
+  brand              Brand?      @relation(fields: [brandId], references: [id])
+  collection         Collection? @relation(fields: [collectionId], references: [id])
+  variants           Variant[]
+}
+
+model Variant {
+  id         String          @id @default(uuid())
+  articleId  String
+  sku        String          @unique
+  attributes Json
+  active     Boolean         @default(true)
+  article    Article         @relation(fields: [articleId], references: [id])
+  barcodes   Barcode[]
+  rolls      FabricRoll[]
+  movements  StockMovement[]
+  saleLines  SaleLine[]
+}
+
+model Barcode {
+  code      String      @id
+  source    String
+  variantId String
+  rollId    String?
+  variant   Variant     @relation(fields: [variantId], references: [id])
+  roll      FabricRoll? @relation(fields: [rollId], references: [id])
+}
+
+model FabricRoll {
+  id          String          @id @default(uuid())
+  locationId  String
+  variantId   String
+  reference   String
+  location    Location        @relation(fields: [locationId], references: [id])
+  variant     Variant         @relation(fields: [variantId], references: [id])
+  barcodes    Barcode[]
+  movements   StockMovement[]
+  saleLines   SaleLine[]
+
+  @@unique([locationId, variantId, reference])
+}
+
+model StockMovement {
+  id          String         @id @default(uuid())
+  locationId  String
+  variantId   String
+  rollId      String?
+  saleLineId  String?        @unique
+  referenceId String?
+  quantity    Decimal        @db.Decimal(10, 2)
+  type        MovementType
+  condition   StockCondition @default(SELLABLE)
+  actorId     String
+  reason      String?
+  createdAt   DateTime       @default(now())
+  location    Location       @relation(fields: [locationId], references: [id])
+  variant     Variant        @relation(fields: [variantId], references: [id])
+  roll        FabricRoll?    @relation(fields: [rollId], references: [id])
+  saleLine    SaleLine?      @relation(fields: [saleLineId], references: [id])
+
+  @@index([locationId, variantId, condition, rollId])
+}
+
+model Sale {
+  id               String    @id @db.Uuid
+  receiptNumber    String    @unique
+  locationId       String
+  cashierId        String
+  shiftId          String
+  totalPaisa       BigInt
+  discountPaisa    BigInt
+  discountApprovedBy String?
+  customerPhone String?
+  fiscalInvoiceNumber String?
+  fiscalQrData String?
+  fiscalPosId String?
+  taxPaisa         BigInt
+  fiscalFeePaisa   BigInt
+  createdAt        DateTime  @default(now())
+  location         Location  @relation(fields: [locationId], references: [id])
+  lines            SaleLine[]
+  payments         Payment[]
+  returns          SaleReturn[]
+
+  @@index([locationId, createdAt])
+}
+
+model SaleLine {
+  id                String         @id @default(uuid())
+  saleId            String         @db.Uuid
+  variantId         String
+  rollId            String?
+  description       String
+  quantity          Decimal        @db.Decimal(10, 2)
+  unitPricePaisa    BigInt
+  unitCostPaisa     BigInt
+  taxBasisPoints    Int @default(0)
+  pctCode           String?
+  discountPaisa     BigInt
+  taxPaisa          BigInt
+  sale              Sale           @relation(fields: [saleId], references: [id])
+  variant           Variant        @relation(fields: [variantId], references: [id])
+  roll              FabricRoll?    @relation(fields: [rollId], references: [id])
+  movement          StockMovement?
+  returns           SaleReturnLine[]
+}
+
+model Tender {
+  id       String    @id @default(uuid())
+  name     String    @unique
+  active   Boolean   @default(true)
+  payments Payment[]
+  refunds  SaleRefund[]
+}
+
+model Payment {
+  id          String  @id @default(uuid())
+  saleId      String  @db.Uuid
+  tenderId    String
+  amountPaisa BigInt
+  reference   String?
+  receivedPaisa BigInt?
+  sale        Sale    @relation(fields: [saleId], references: [id])
+  tender      Tender  @relation(fields: [tenderId], references: [id])
+}
+
+model CounterShift {
+  id          String    @id @default(uuid())
+  locationId  String
+  cashierId   String
+  openedAt    DateTime  @default(now())
+  closedAt    DateTime?
+  openingPaisa BigInt @default(0)
+  expectedPaisa BigInt?
+  countedPaisa BigInt?
+  movements CashMovement[]
+  location    Location  @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([locationId, cashierId, closedAt])
+}
+
+
+
+enum StaffRole {
+  OWNER
+  MANAGER
+  CASHIER
+}
+
+model StaffAccount {
+  id           String      @id @default(uuid())
+  username     String      @unique
+  displayName  String
+  passwordHash String
+  pinHash      String?
+  role         StaffRole
+  active       Boolean     @default(true)
+  sessions     StaffSession[]
+}
+
+model RegisteredCounter {
+  id        String     @id @default(uuid())
+  name      String
+  locationId String
+  keyHash   String     @unique
+  active    Boolean    @default(true)
+  sessions  StaffSession[]
+  location  Location   @relation(fields: [locationId], references: [id])
+}
+
+model StaffSession {
+  id         String            @id
+  staffId    String
+  counterId  String
+  expiresAt  DateTime
+  staff      StaffAccount      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  counter    RegisteredCounter @relation(fields: [counterId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+model AuditEntry {
+  id          String   @id @default(uuid())
+  locationId  String
+  actorId     String
+  action      String
+  subject     String
+  detail      Json
+  createdAt   DateTime @default(now())
+
+  @@index([locationId, createdAt])
+}
+
+model Supplier {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  purchases Purchase[]
+}
+
+model Purchase {
+  id          String         @id @default(uuid())
+  locationId  String
+  supplierId  String
+  reference   String
+  recordedBy  String
+  createdAt   DateTime       @default(now())
+  supplier    Supplier       @relation(fields: [supplierId], references: [id])
+  lines       PurchaseLine[]
+
+  @@unique([locationId, supplierId, reference])
+}
+
+model PurchaseLine {
+  id          String   @id @default(uuid())
+  purchaseId  String
+  variantId   String
+  rollId      String?
+  quantity    Decimal  @db.Decimal(10, 2)
+  unitCostPaisa BigInt
+  purchase    Purchase @relation(fields: [purchaseId], references: [id])
+}
+
+model CashMovement {
+  id           String       @id @default(uuid())
+  shiftId      String
+  amountPaisa  BigInt
+  reason       String
+  actorId      String
+  createdAt    DateTime     @default(now())
+  shift        CounterShift @relation(fields: [shiftId], references: [id])
+
+  @@index([shiftId, createdAt])
+}
+
+
+model SaleReturn {
+  id          String          @id @db.Uuid
+  saleId      String          @db.Uuid
+  locationId  String
+  actorId     String
+  shiftId     String
+  reason      String
+  totalPaisa  BigInt
+  createdAt   DateTime        @default(now())
+  sale        Sale            @relation(fields: [saleId], references: [id])
+  lines       SaleReturnLine[]
+  refunds     SaleRefund[]
+
+  @@index([locationId, createdAt])
+  @@index([saleId])
+}
+
+model SaleReturnLine {
+  id            String         @id @default(uuid())
+  returnId      String         @db.Uuid
+  saleLineId    String
+  quantity      Decimal        @db.Decimal(10, 2)
+  amountPaisa   BigInt
+  condition     StockCondition
+  saleReturn    SaleReturn     @relation(fields: [returnId], references: [id])
+  saleLine      SaleLine       @relation(fields: [saleLineId], references: [id])
+
+  @@unique([returnId, saleLineId])
+  @@index([saleLineId])
+}
+
+model SaleRefund {
+  id          String     @id @default(uuid())
+  returnId    String     @db.Uuid
+  tenderId    String
+  amountPaisa BigInt
+  saleReturn  SaleReturn @relation(fields: [returnId], references: [id])
+  tender      Tender     @relation(fields: [tenderId], references: [id])
+}
+
+

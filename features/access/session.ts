@@ -1,0 +1,39 @@
+import { cookies } from "next/headers";
+import { database } from "../../prisma/client";
+import { digest } from "./password";
+
+export const sessionCookie = "uc_pos_session";
+export const deviceCookie = "uc_pos_counter";
+export const cookieSettings = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "strict",
+  path: "/",
+} as const;
+
+/** Resolves this browser's counter without exposing its credential. */
+export async function registeredBrowser(token: string | undefined) {
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  return database.registeredCounter.findUnique({
+    where: { keyHash: digest(token), active: true },
+    select: { id: true },
+  });
+}
+
+/** Reads the active staff identity and registered counter from a revocable session. */
+export async function staffSession() {
+  const store = await cookies();
+  const token = store.get(sessionCookie)?.value;
+  const device = store.get(deviceCookie)?.value;
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  if (!device || !/^[a-f0-9]{64}$/.test(device)) return null;
+  const session = await database.staffSession.findUnique({
+    where: { id: digest(token), expiresAt: { gt: new Date() }, counter: { keyHash: digest(device), active: true } },
+    select: {
+      staff: { select: { id: true, displayName: true, role: true, active: true } },
+      counter: { select: { id: true, name: true, locationId: true, active: true } },
+    },
+  });
+  if (!session?.staff.active || !session.counter.active) return null;
+  return session;
+}

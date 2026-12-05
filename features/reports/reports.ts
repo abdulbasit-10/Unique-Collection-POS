@@ -1,0 +1,79 @@
+import { database } from "../../prisma/client";
+
+type SalesEntry = { group: string; revenue: bigint; cost: bigint; discount: bigint; refund: bigint; quantity: number };
+type Group = "brand" | "category" | "article";
+
+/** Returns location-scoped sales, returns, tender totals and stock for an inclusive Karachi date range. */
+export async function reportData(locationId: string, startAt: Date, endAt: Date, group: Group) {
+  const date = { gte: startAt, lt: endAt };
+  const [sold, returned, payments, refunds, variants, stock, shift] = await database.$transaction([
+    database.saleLine.findMany({
+      where: { sale: { locationId, createdAt: date } },
+      include: { variant: { include: { article: { include: { brand: true, category: true } } } } },
+    }),
+    database.saleReturnLine.findMany({
+      where: { saleReturn: { locationId, createdAt: date } },
+      include: { saleLine: { include: { variant: { include: { article: { include: { brand: true, category: true } } } } } } },
+    }),
+    database.payment.findMany({ where: { sale: { locationId, createdAt: date } }, include: { tender: true } }),
+    database.saleRefund.findMany({ where: { saleReturn: { locationId, createdAt: date } }, include: { tender: true } }),
+    database.variant.findMany({ where: { active: true }, include: { article: { include: { brand: true, category: true, collection: true } } } }),
+    database.stockMovement.groupBy({
+      by: ["variantId"], orderBy: { variantId: "asc" }, where: { locationId, condition: "SELLABLE" }, _sum: { quantity: true },
+    }),
+    database.counterShift.aggregate({
+      where: { locationId, closedAt: date }, _sum: { countedPaisa: true, expectedPaisa: true },
+    }),
+  ], { isolationLevel: "RepeatableRead" });
+
+  const sales = new Map<string, SalesEntry>();
+  function entry(article: (typeof variants)[number]["article"] | (typeof sold)[number]["variant"]["article"]) {
+    const label = group === "brand" ? (article.brand?.name ?? "Unbranded")
+      : group === "category" ? article.category.name : article.name;
+    const key = `${group === "article" ? article.id : label}/${article.category.unit}`;
+    const row = sales.get(key) ?? { group: `${label} (${article.category.unit === "METER" ? "m" : "pcs"})`, revenue: 0n, cost: 0n, discount: 0n, refund: 0n, quantity: 0 };
+    sales.set(key, row);
+    return row;
+  }
+  const moneyFor = (price: bigint, quantity: number) => (price * BigInt(quantity) + 50n) / 100n;
+  for (const line of sold) {
+    const row = entry(line.variant.article);
+    const quantity = line.quantity.mul(100).toNumber();
+    row.quantity += quantity;
+    row.revenue += moneyFor(line.unitPricePaisa, quantity) - line.discountPaisa;
+    row.discount += line.discountPaisa;
+    row.cost += moneyFor(line.unitCostPaisa, quantity);
+  }
+  for (const item of returned) {
+    const row = entry(item.saleLine.variant.article);
+    const quantity = item.quantity.mul(100).toNumber();
+    row.quantity -= quantity;
+    row.refund += item.amountPaisa;
+    if (item.condition === "SELLABLE") row.cost -= moneyFor(item.saleLine.unitCostPaisa, quantity);
+  }
+  const tenderTotals = new Map<string, { paid: bigint; refund: bigint }>();
+  for (const payment of [...payments.map((row) => ({ ...row, refund: false })), ...refunds.map((row) => ({ ...row, refund: true }))]) {
+    const row = tenderTotals.get(payment.tender.name) ?? { paid: 0n, refund: 0n };
+    if (payment.refund) row.refund += payment.amountPaisa;
+    else row.paid += payment.amountPaisa;
+    tenderTotals.set(payment.tender.name, row);
+  }
+  const quantities = new Map(stock.map((row) => [row.variantId, row._sum?.quantity?.mul(100).toNumber() ?? 0]));
+  const balances = variants.map((variant) => {
+    const quantity = quantities.get(variant.id) ?? 0;
+    const article = variant.article;
+    return {
+      id: variant.id, articleId: article.id, sku: variant.sku, article: article.name, category: article.category.name,
+      brand: article.brand?.name ?? "", collection: article.collection?.name ?? "", unit: article.category.unit,
+      quantity, reorder: article.reorderLevel.mul(100).toNumber(),
+      retail: moneyFor(article.retailPricePaisa, quantity), cost: moneyFor(article.costPricePaisa, quantity),
+    };
+  });
+  const articleStock = new Map<string, number>();
+  for (const row of balances) articleStock.set(row.articleId, (articleStock.get(row.articleId) ?? 0) + row.quantity);
+  return {
+    sales: [...sales.values()], tenders: [...tenderTotals.entries()],
+    balances: balances.map((row) => ({ ...row, low: (articleStock.get(row.articleId) ?? 0) <= row.reorder })),
+    cashVariance: (shift._sum.countedPaisa ?? 0n) - (shift._sum.expectedPaisa ?? 0n),
+  };
+}
