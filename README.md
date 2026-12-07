@@ -40,3 +40,7 @@ Separate Next.js and TypeScript counter application backed by PostgreSQL and Pri
 
 Phase 1 is in progress. Website synchronization, FBR API submission and other external API integrations are outside the current implementation pass. A separate website stock ledger integration is a Phase 2 decision. See [Phase 1 tracking](PHASE-1.md) for local coverage and gaps.
 
+
+## Client design preview
+
+Open http://127.0.0.1:3000/preview after starting Next.js. The Phase 1 preview uses independent sample apparel, stock and receipts. It requires no sign-in, database connection or API. Sample actions are held in memory and reset on refresh. The existing counter remains available at the app root.
