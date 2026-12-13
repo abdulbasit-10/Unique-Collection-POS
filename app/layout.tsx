@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./presentation.css";
 
 export const metadata: Metadata = {
-  title: "Counter | Unique Collection",
+  title: "Unique Collection POS",
   description: "Unique Collection retail point of sale",
 };
 

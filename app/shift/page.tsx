@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CounterDetail } from "../../features/presentation/counter-detail";
 import { redirect } from "next/navigation";
 import { database } from "../../prisma/client";
 import { staffSession } from "../../features/access/session";
@@ -19,9 +19,9 @@ export default async function ShiftPage() {
   }) : [];
   const tenders = await database.tender.findMany({ where: { id: { in: payments.map(({ tenderId }) => tenderId) } } });
   const tenderNames = new Map(tenders.map(({ id, name }) => [id, name]));
-  return <main className="operations">
-    <Link href="/">Back to checkout</Link>
-    <h1>Cash shift</h1>
+  return <CounterDetail session={session} section="/shift" description="Open the drawer session, record cash movements and close with a cash count.">
+
+    <div className="detail-status" data-open={Boolean(open)}>{open ? "Cash shift is open" : "Cash shift is closed"}</div>
     <div className="operations-grid">
       {!open && <InventoryForm action={changeShift.bind(null, "open")} title="Open shift" submit="Open shift">
         <label>Opening float (PKR)<input name="opening" inputMode="decimal" required /></label>
@@ -35,7 +35,7 @@ export default async function ShiftPage() {
         </InventoryForm>
         <InventoryForm action={changeShift.bind(null, "close")} title="Count and close" submit="Close shift">
           <input name="shift" value={open.id} type="hidden" />
-          {[5000, 1000, 500, 100, 75, 50, 20, 10, 5, 2, 1].map((value) => <label key={value}>Rs {value} count<input name={`rs-${value}`} inputMode="numeric" placeholder="0" /></label>)}
+          <div className="detail-denominations">{[5000, 1000, 500, 100, 75, 50, 20, 10, 5, 2, 1].map((value) => <label key={value}>Rs {value} count<input name={`rs-${value}`} inputMode="numeric" placeholder="0" /></label>)}</div>
         </InventoryForm>
       </>}
     </div>
@@ -47,5 +47,5 @@ export default async function ShiftPage() {
       <p>Over / short {money(Number(recent.countedPaisa - recent.expectedPaisa))}</p>
       {payments.map((payment) => <p key={payment.tenderId}>{tenderNames.get(payment.tenderId)} {money(Number(payment._sum?.amountPaisa ?? 0n))}</p>)}
     </section>}
-  </main>;
+  </CounterDetail>;
 }

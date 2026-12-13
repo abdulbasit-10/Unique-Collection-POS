@@ -1,15 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PendingSales } from "./pending-sales";
 import { SalePayment } from "./sale-payment";
 import { useEffect, useRef, useState } from "react";
-import { Barcode, ChevronRight, CircleHelp, Clock3, Grid2X2, Minus, Plus, Search, ShoppingBag, Store, Trash2, X } from "lucide-react";
+import { Barcode, ChevronRight, CircleHelp, Clock3, Grid2X2, Minus, Package, Plus, ReceiptText, ScanLine, Search, ShoppingBag, Wallet, Store, Trash2, X } from "lucide-react";
 import { type Line, type Product, lineTotal, money, parseHundredths, quantityLabel } from "./model";
 
 type HeldBill = { id: string; lines: Line[] };
 
-export function Checkout({ products, location, tenders, cashier, controls, counterScope, counterName }: { products: Product[]; cashier?: string; counterScope: string; counterName?: string; controls?: React.ReactNode; location: string | null; tenders: { id: string; name: string }[] }) {
+export function Checkout({ products, location, tenders, cashier, controls, counterScope, counterName, shiftOpen, inventoryLink }: { shiftOpen: boolean; inventoryLink: boolean; products: Product[]; cashier?: string; counterScope: string; counterName?: string; controls?: React.ReactNode; location: string | null; tenders: { id: string; name: string }[] }) {
   const router = useRouter();
   const filters = ["All products", ...new Set(products.map((product) => product.category))];
   const catalogue = new Map(products.map((product) => [product.sku, product]));
@@ -22,6 +23,7 @@ export function Checkout({ products, location, tenders, cashier, controls, count
   const [fabric, setFabric] = useState<Product | null>(null);
   const [length, setLength] = useState("");
   const [notice, setNotice] = useState("");
+  const [receipt, setReceipt] = useState<string>();
   const [online, setOnline] = useState<boolean | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const fabricDialog = useRef<HTMLDialogElement>(null);
@@ -124,42 +126,44 @@ export function Checkout({ products, location, tenders, cashier, controls, count
   }
 
   return (
-    <div className="shell">
+    <div className="shell checkout-shell">
       <aside className="sidebar">
         <div className="brand"><span className="monogram">UC</span><div>Unique Collection<small>Point of sale</small></div></div>
         <nav aria-label="Counter navigation">
-          <button className={view === "checkout" ? "active" : ""} onClick={() => setView("checkout")}><Grid2X2 size={18} /> Checkout</button>
-          <button className={view === "held" ? "active" : ""} onClick={() => setView("held")}><Clock3 size={18} /> Held bills <span>{held.length}</span></button>
+          <button className={view === "checkout" ? "active" : ""} aria-current={view === "checkout" ? "page" : undefined} onClick={() => setView("checkout")}><Grid2X2 size={18} /> Checkout</button>
+          <button className={view === "held" ? "active" : ""} aria-current={view === "held" ? "page" : undefined} onClick={() => setView("held")}><Clock3 size={18} /> Held bills <span>{held.length}</span></button>
         </nav>
         {controls && <div className="counter-controls">{controls}</div>}
         <div className="store"><Store size={18} /><div>{location ?? "Store setup pending"}<small>{counterName ?? "Local counter"}</small></div></div>
       </aside>
       <main>
-        <header className="topbar"><div>Counter <ChevronRight size={15} /> <strong>{view === "checkout" ? "Checkout" : "Held bills"}</strong></div><div><span className="demo">{cashier ?? "Local development"}</span>{online !== null && <span className="network"><i data-online={online} />{online ? "Online" : "Offline"}</span>}</div></header>
+        <header className="topbar"><div>Counter <ChevronRight size={15} /> <strong>{view === "checkout" ? "Checkout" : "Held bills"}</strong></div><div><span className="checkout-cashier">{cashier ?? "Local counter"}</span>{online !== null && <span className="network"><i data-online={online} />{online ? "Online" : "Offline"}</span>}</div></header>
         <div className="workspace">
           <section className="catalogue">
-            <div className="heading"><div><h1>{view === "checkout" ? "New sale" : "Held bills"}</h1><p>{view === "checkout" ? "Scan an item or find it in the catalogue." : "Recall a bill to continue checkout."}</p></div></div>
-            <PendingSales scope={counterScope} onRecovered={(receipt) => { setNotice(`Payment confirmed. Receipt ${receipt}.`); router.refresh(); }} />
+            <div className="heading checkout-hero"><div><span className="checkout-counter-name">{counterName ?? location ?? "Retail counter"}</span><h1>{view === "checkout" ? "New sale" : "Held bills"}</h1><p>{view === "checkout" ? "Scan an item or find it in the catalogue." : "Recall a bill to continue checkout."}</p></div><div className="checkout-hero-art" aria-hidden="true"><ScanLine size={57} strokeWidth={1.1} /></div></div>
+            <PendingSales scope={counterScope} onRecovered={(receipt) => { setReceipt(receipt); setNotice("Payment confirmed."); router.refresh(); }} />
             {notice && <p role="status" className="notice">{notice}</p>}
+            {receipt && <div className="checkout-receipt"><ReceiptText size={19} /><span><strong>Sale recorded</strong><small>{receipt}</small></span>{controls && <Link className="secondary" href={`/receipts?receipt=${encodeURIComponent(receipt)}`}>View receipt</Link>}<button type="button" className="icon" aria-label="Dismiss sale confirmation" onClick={() => setReceipt(undefined)}><X size={16} /></button></div>}
             {view === "checkout" && <>
               <form className="search" onSubmit={(event) => {
                 event.preventDefault();
                 const exact = products.find((product) => [product.sku, ...product.barcodes].some((code) => code.toLowerCase() === normalizedQuery));
                 const match = exact ?? (visible.length === 1 ? visible[0] : undefined);
                 if (match) { select(match); setQuery(""); }
-              }}><Search size={20} /><input ref={search} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, SKU or barcode" aria-label="Search catalogue" /><button type="button" title="Focus barcode input" aria-label="Focus barcode input" onClick={() => search.current?.focus()}><Barcode size={23} /></button></form>
+              }}><Search size={20} /><input ref={search} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name, SKU or barcode" aria-label="Search catalogue" /><button type="button" title="Focus barcode input" aria-label="Focus barcode input" onClick={() => search.current?.focus()}><Barcode size={19} /><span>Scan</span></button></form>
               <div className="filters" aria-label="Product categories">{filters.map((filter) => <button key={filter} className={category === filter ? "selected" : ""} aria-pressed={category === filter} onClick={() => setCategory(filter)}>{filter}</button>)}</div>
               <div className="catalogue-label"><h2>Catalogue</h2><span>{visible.length} products</span></div>
               <div className="products">{visible.map((product) => <button className="product" key={product.sku} onClick={() => select(product)} disabled={remaining(product) === 0}>
-                <div className={`swatch ${product.color}`}><span>{product.category}</span></div>
+                <div className={`swatch ${product.color}`}><span>{product.category}</span><Package size={30} strokeWidth={1.2} aria-hidden="true" /></div>
                 <div className="product-body"><small>{product.brand}</small><strong>{product.name}</strong><span>{product.detail}</span><div className="sku">{product.sku}</div><div className="product-bottom"><b>{money(product.pricePaisa)}{product.unit === "METER" && <small> / m</small>}</b><span className="add"><Plus size={18} /></span></div><small>{quantityLabel(remaining(product), product.unit)} available</small></div>
               </button>)}</div>
-              {!visible.length && <p className="empty-list">{products.length ? "No products match your search." : "No sellable items in PostgreSQL yet."}</p>}
+              {!visible.length && <div className="checkout-empty"><Package size={25} strokeWidth={1.55} /><strong>{products.length ? "No matching products" : "Your catalogue is empty"}</strong><p>{products.length ? "Try another search or choose a different category." : "Add products and receive stock to start selling."}</p>{!products.length && inventoryLink && <Link className="secondary" href="/inventory">Open inventory</Link>}</div>}
             </>}
             {view === "held" && (held.length ? held.map((bill, index) => <div className="record" key={bill.id}><div><strong>Held bill {index + 1}</strong><small>{bill.lines.length} product lines</small></div><button className="secondary" onClick={() => recall(bill)}>Recall bill</button></div>) : <p className="empty-list">No held bills.</p>)}
           </section>
           <aside className="bill" aria-label="Current bill">
-            <header><div><h2>Current bill</h2><p>{cart.length} {cart.length === 1 ? "line" : "lines"}</p></div><button className="icon" aria-label="Clear current bill" disabled={!cart.length} onClick={() => { setCart([]); setNotice(""); }}><Trash2 size={18} /></button></header>
+            <header><span className="checkout-bill-icon"><ReceiptText size={20} /></span><div><h2>Current bill</h2><p>{cart.length} {cart.length === 1 ? "line" : "lines"}</p></div><button className="icon" aria-label="Clear current bill" disabled={!cart.length} onClick={() => { setCart([]); setNotice(""); }}><Trash2 size={18} /></button></header>
+            <div className="checkout-shift" data-open={shiftOpen}><span><Wallet size={15} /> {shiftOpen ? "Shift open" : "Shift closed"}</span>{!shiftOpen && controls && <Link href="/shift">Open cash shift</Link>}</div>
             <div className="bill-lines">{cart.length === 0 && <div className="empty-cart"><span><ShoppingBag size={26} /></span><strong>Your bill is empty</strong><p>Scan a barcode or select a product.</p></div>}
               {cart.map((line) => {
                 const product = catalogue.get(line.sku);
@@ -167,7 +171,7 @@ export function Checkout({ products, location, tenders, cashier, controls, count
                 return <div key={line.sku} className="bill-line"><div><strong>{product.name}</strong><small>{product.detail}</small></div><button className="icon" aria-label={`Remove ${product.name}`} onClick={() => setQuantity(product, 0)}><X size={16} /></button><div className="quantity">{product.unit === "METER" ? <button onClick={() => select(product)}>{quantityLabel(line.quantity, product.unit)}</button> : <><button aria-label={`Decrease ${product.name} quantity`} onClick={() => setQuantity(product, line.quantity - 100)}><Minus size={14} /></button><span>{line.quantity / 100}</span><button aria-label={`Increase ${product.name} quantity`} onClick={() => setQuantity(product, line.quantity + 100)}><Plus size={14} /></button></>}</div><b>{money(lineTotal(product.pricePaisa, line.quantity))}</b></div>;
               })}
             </div>
-            <footer><div className="total"><span>Subtotal</span><strong>{money(total)}</strong></div><SalePayment scope={counterScope} items={cart.flatMap((line) => { const product = catalogue.get(line.sku); return product ? [{ variantId: product.variantId, rollId: product.rollId, quantity: line.quantity, pricePaisa: product.pricePaisa, taxBasisPoints: product.taxBasisPoints }] : []; })} tenders={cart.every((line) => catalogue.has(line.sku)) ? tenders : []} onSaved={(receipt) => { setCart([]); setNotice(`Sale saved. Receipt ${receipt}.`); router.refresh(); }} /><button className="secondary hold" disabled={!cart.length} onClick={holdBill}><Clock3 size={17} /> Hold bill</button>{!tenders.length && <p className="demo-note"><CircleHelp size={15} /> Configure a local cashier and active payment methods.</p>}</footer>
+            <footer><div className="total"><span>Subtotal</span><strong>{money(total)}</strong></div><SalePayment scope={counterScope} items={cart.flatMap((line) => { const product = catalogue.get(line.sku); return product ? [{ variantId: product.variantId, rollId: product.rollId, quantity: line.quantity, name: product.name, pricePaisa: product.pricePaisa, taxBasisPoints: product.taxBasisPoints }] : []; })} tenders={cart.every((line) => catalogue.has(line.sku)) ? tenders : []} onSaved={(receipt) => { setCart([]); setNotice(""); setReceipt(receipt); router.refresh(); }} /><button className="secondary hold" disabled={!cart.length} onClick={holdBill}><Clock3 size={17} /> Hold bill</button>{!tenders.length && <p className="demo-note"><CircleHelp size={15} /> Configure a local cashier and active payment methods.</p>}</footer>
           </aside>
         </div>
       </main>
@@ -179,13 +183,3 @@ export function Checkout({ products, location, tenders, cashier, controls, count
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-

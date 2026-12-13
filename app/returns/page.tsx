@@ -1,5 +1,5 @@
+import { CounterDetail } from "../../features/presentation/counter-detail";
 import { randomUUID } from "node:crypto";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { database } from "../../prisma/client";
 import { staffSession } from "../../features/access/session";
@@ -14,13 +14,16 @@ export default async function ReturnsPage({ searchParams }: { searchParams: Prom
     where: { locationId: session.counter.locationId, receiptNumber: receipt.trim().toUpperCase() },
     include: { lines: { include: { returns: true } } },
   }) : null;
-  return <main className="operations">
-    <Link href="/">Back to checkout</Link><h1>Returns</h1>
-    <form className="operations-form">
-      <label>Scan or enter receipt number<input name="receipt" defaultValue={receipt} required /></label>
-      <button className="secondary">Find sale</button>
-    </form>
-    {receipt && !sale && <p>No matching sale.</p>}
+  return <CounterDetail session={session} section="/returns" description="Find the original sale before recording a refund or returning items to stock.">
+
+    <section className="operations-card detail-narrow">
+      <h2>Find original sale</h2>
+      <form className="operations-form">
+        <label>Scan or enter receipt number<input name="receipt" defaultValue={receipt} required /></label>
+        <button className="primary">Find sale</button>
+      </form>
+      {receipt && !sale && <p className="notice" role="status">No matching sale.</p>}
+    </section>
     {sale && <InventoryForm action={returnSale} title={`Refund ${sale.receiptNumber}`} submit="Save return">
       <input type="hidden" name="receipt" value={sale.receiptNumber} />
       <input type="hidden" name="return ID" value={randomUUID()} />
@@ -35,5 +38,5 @@ export default async function ReturnsPage({ searchParams }: { searchParams: Prom
       <label>Refund method<select name="refund method"><option value="original">Original tender</option><option value="cash">Cash</option></select></label>
       <label>Reason<input name="reason" required maxLength={300} /></label>
     </InventoryForm>}
-  </main>;
+  </CounterDetail>;
 }

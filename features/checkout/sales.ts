@@ -1,9 +1,9 @@
 import { Prisma } from "../../prisma/generated/client";
 import { verifyPassword } from "../access/password";
-import { type Discount, pricedLines } from "./pricing";
+import { discountAmount, type Discount, noDiscount, pricedLines } from "./pricing";
 import { database } from "../../prisma/client";
 
-type SaleItem = { variantId: string; rollId: string | null; quantity: number };
+type SaleItem = { variantId: string; rollId: string | null; quantity: number; discount?: Discount };
 type SalePayment = { tenderId: string; amount: number; reference: string | null; received: number | null };
 type SaleInput = { id: string; items: SaleItem[]; payments: SalePayment[]; discount: Discount; customerPhone: string | null; approval: { username: string; pin: string } | null };
 type Counter = { locationId: string; cashierId: string };
@@ -22,6 +22,15 @@ function positiveInteger(value: unknown, max: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= max;
 }
 
+function readDiscount(value: unknown): Discount {
+  if (value == null) return noDiscount;
+  if (!record(value) || (value.kind !== "fixed" && value.kind !== "percent") ||
+    !(value.value === 0 || positiveInteger(value.value, value.kind === "percent" ? 10_000 : 999_999_999_999))) {
+    throw new SaleError("Invalid discount.");
+  }
+  return { kind: value.kind, value: value.value };
+}
+
 /** Validates the untrusted checkout payload before opening a transaction. */
 export function readSale(value: unknown): SaleInput {
   if (!record(value) || typeof value.id !== "string" ||
@@ -34,7 +43,7 @@ export function readSale(value: unknown): SaleInput {
   const items = value.items.map((item: unknown): SaleItem => {
     if (!record(item) || !identifier(item.variantId) || !(item.rollId === null || identifier(item.rollId)) ||
         !positiveInteger(item.quantity, 9_999_999_999)) throw new SaleError("Invalid sale item.");
-    return { variantId: item.variantId, rollId: item.rollId, quantity: item.quantity };
+    return { variantId: item.variantId, rollId: item.rollId, quantity: item.quantity, discount: readDiscount(item.discount) };
   });
   if (new Set(items.map(({ variantId, rollId }) => `${variantId}/${rollId ?? ""}`)).size !== items.length) {
     throw new SaleError("Each item or fabric roll can appear once per sale.");
@@ -50,16 +59,7 @@ export function readSale(value: unknown): SaleInput {
     }
     return { tenderId: payment.tenderId, amount: payment.amount, reference: reference || null, received: payment.received ?? null };
   });
-  const discount = { kind: "fixed", value: 0 } as Discount;
-  if (value.discount != null) {
-    const item = value.discount;
-    if (!record(item) || (item.kind !== "fixed" && item.kind !== "percent") ||
-        !(item.value === 0 || positiveInteger(item.value, item.kind === "percent" ? 10_000 : 999_999_999_999))) {
-      throw new SaleError("Invalid discount.");
-    }
-    discount.kind = item.kind;
-    discount.value = item.value;
-  }
+  const discount = readDiscount(value.discount);
 
   const customerPhone = typeof value.customerPhone === "string" ? value.customerPhone.trim() : "";
   if (customerPhone && !/^\+?[0-9]{7,16}$/.test(customerPhone)) throw new SaleError("Enter a valid customer phone.");
@@ -113,10 +113,10 @@ async function priceItem(tx: Prisma.TransactionClient, locationId: string, item:
 
 const failedApprovals = new Map<string, { count: number; until: number }>();
 
-async function approveDiscount(tx: Prisma.TransactionClient, input: SaleInput, cashierId: string, subtotal: bigint, amount: bigint) {
+async function approveDiscount(tx: Prisma.TransactionClient, input: SaleInput, cashierId: string, discounts: { subtotal: bigint; amount: bigint }[]) {
   const configured = Number(process.env.POS_DISCOUNT_LIMIT_PERCENT ?? 10);
   const limit = Number.isInteger(configured) && configured >= 0 && configured <= 100 ? configured : 10;
-  if (amount * 100n <= subtotal * BigInt(limit)) return null;
+  if (!discounts.some(({ subtotal, amount }) => amount * 100n > subtotal * BigInt(limit))) return null;
   if (!input.approval) throw new SaleError(`Discounts over ${limit}% require a manager or owner PIN.`);
   const now = Date.now();
   const previous = failedApprovals.get(cashierId);
@@ -153,6 +153,16 @@ export async function saveSale(input: SaleInput, counter: Counter) {
               signature(previousPayments) !== signature(currentPayments) || existing.customerPhone !== input.customerPhone) {
             throw new SaleError("Sale reference was already used for different details.");
           }
+          const savedLines = input.items.map((item) => existing.lines.find((line) =>
+            line.variantId === item.variantId && line.rollId === item.rollId)!);
+          const retryPricing = pricedLines(savedLines.map((line, index) => ({
+            subtotal: (line.unitPricePaisa * BigInt(input.items[index].quantity) + 50n) / 100n,
+            taxBasisPoints: line.taxBasisPoints,
+            discount: input.items[index].discount,
+          })), input.discount);
+          if (!retryPricing || retryPricing.lines.some((line, index) => line.discountPaisa !== savedLines[index].discountPaisa)) {
+            throw new SaleError("Sale reference was already used for different discounts.");
+          }
           return { receiptNumber: existing.receiptNumber };
         }
 
@@ -174,14 +184,17 @@ export async function saveSale(input: SaleInput, counter: Counter) {
         }
 
         const lines = await Promise.all(input.items.map((item) => priceItem(tx, counter.locationId, item)));
-        const pricing = pricedLines(lines, input.discount);
+        const pricing = pricedLines(lines.map((line, index) => ({ ...line, discount: input.items[index].discount })), input.discount);
         if (!pricing) throw new SaleError("Discount exceeds the subtotal.");
         const totalPaisa = pricing.total;
         const taxPaisa = pricing.lines.reduce((sum, line) => sum + line.taxPaisa, 0n);
         const paid = input.payments.reduce((sum, payment) => sum + BigInt(payment.amount), 0n);
         if (totalPaisa !== paid) throw new SaleError("Payment must match the current total. Refresh prices before retrying.");
 
-        const discountApprovedBy = await approveDiscount(tx, input, counter.cashierId, pricing.subtotal, pricing.discountPaisa);
+        const discountApprovedBy = await approveDiscount(tx, input, counter.cashierId, [
+          { subtotal: pricing.subtotal, amount: pricing.discountPaisa },
+          ...lines.map((line, index) => ({ subtotal: line.subtotal, amount: discountAmount(line.subtotal, input.items[index].discount ?? noDiscount) })),
+        ]);
         const sale = await tx.sale.create({
           data: {
             id: input.id,
@@ -228,7 +241,3 @@ export async function saveSale(input: SaleInput, counter: Counter) {
     }
   }
 }
-
-
-
-

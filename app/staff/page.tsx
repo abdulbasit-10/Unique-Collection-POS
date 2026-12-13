@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CounterDetail } from "../../features/presentation/counter-detail";
 import { redirect } from "next/navigation";
 import { database } from "../../prisma/client";
 import { staffSession } from "../../features/access/session";
@@ -13,8 +13,9 @@ export default async function StaffPage() {
     select: { id: true, username: true, displayName: true, role: true, active: true },
     orderBy: { username: "asc" },
   });
-  return <main className="operations">
-    <Link href="/">Back to checkout</Link><h1>Staff</h1>
+  return <CounterDetail session={session} section="/staff" description="Create cashier and manager accounts and review their access.">
+
+    <div className="operations-grid">
     <InventoryForm title="Create staff account" action={createStaff} submit="Create account">
       <label>Username<input required name="username" maxLength={60} /></label>
       <label>Display name<input required name="display name" maxLength={100} /></label>
@@ -23,8 +24,10 @@ export default async function StaffPage() {
       <label>Role<select name="role"><option value="CASHIER">Cashier</option><option value="MANAGER">Manager</option></select></label>
     </InventoryForm>
     <section className="operations-card"><h2>Accounts</h2>
-      {staff.map((entry) => <p key={entry.id}>{entry.displayName} ({entry.username}) · {entry.role} · {entry.active ? "Active" : "Inactive"}</p>)}
+      <table><thead><tr><th>Staff member</th><th>Role</th><th>Status</th></tr></thead><tbody>
+        {staff.map((entry) => <tr key={entry.id}><td><strong>{entry.displayName}</strong><small>{entry.username}</small></td><td>{entry.role}</td><td>{entry.active ? "Active" : "Inactive"}</td></tr>)}
+      </tbody></table>
     </section>
-  </main>;
+    </div>
+  </CounterDetail>;
 }
-

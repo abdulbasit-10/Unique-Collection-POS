@@ -33,6 +33,7 @@ model Location {
   rolls     FabricRoll[]
   shifts    CounterShift[]
   counters  RegisteredCounter[]
+  stockCounts StockCount[]
   movements StockMovement[]
   sales     Sale[]
 }
@@ -277,6 +278,7 @@ model Purchase {
   locationId  String
   supplierId  String
   reference   String
+  invoiceDate DateTime? @db.Date
   recordedBy  String
   createdAt   DateTime       @default(now())
   supplier    Supplier       @relation(fields: [supplierId], references: [id])
@@ -349,3 +351,31 @@ model SaleRefund {
 }
 
 
+
+model StockCount {
+  id          String           @id @default(uuid())
+  locationId  String
+  name        String
+  scope       String
+  countedBy   String
+  approvedBy  String?
+  createdAt   DateTime         @default(now())
+  postedAt    DateTime?
+  location    Location         @relation(fields: [locationId], references: [id])
+  lines       StockCountLine[]
+
+  @@index([locationId, createdAt])
+}
+
+model StockCountLine {
+  id           String     @id @default(uuid())
+  stockCountId String
+  variantId    String
+  rollId       String?
+  description  String
+  expected     Decimal    @db.Decimal(10, 2)
+  counted      Decimal    @db.Decimal(10, 2)
+  stockCount   StockCount @relation(fields: [stockCountId], references: [id])
+
+  @@index([stockCountId])
+}

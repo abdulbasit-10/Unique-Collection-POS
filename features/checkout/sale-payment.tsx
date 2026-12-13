@@ -1,17 +1,26 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { CreditCard } from "lucide-react";
 import { lineTotal, money, parseHundredths } from "./model";
 import { clearPending, stagePending } from "./pending-sales";
-import { type Discount, pricedLines } from "./pricing";
+import { type Discount, noDiscount, pricedLines } from "./pricing";
 
 type TenderOption = { id: string; name: string };
-type Item = { variantId: string; rollId: string | null; quantity: number; pricePaisa: number; taxBasisPoints: number };
+type Item = { variantId: string; rollId: string | null; quantity: number; pricePaisa: number; taxBasisPoints: number; name: string };
 type Draft = { tenderId: string; amount: string; reference: string; received: string };
+type DiscountDraft = { kind: Discount["kind"]; text: string };
 
-function pricedItems(items: Item[], discount: Discount) {
-  return pricedLines(items.map((item) => ({
+function readDiscountDraft({ kind, text }: DiscountDraft): Discount | null {
+  const value = parseHundredths(text || "0");
+  return value === null || (kind === "percent" && value > 10_000) ? null : { kind, value };
+}
+
+function pricedItems(items: Item[], discount: Discount, lineDiscounts: (Discount | null)[] = []) {
+  if (lineDiscounts.includes(null)) return null;
+  return pricedLines(items.map((item, index) => ({
     subtotal: BigInt(lineTotal(item.pricePaisa, item.quantity)), taxBasisPoints: item.taxBasisPoints,
+    discount: lineDiscounts[index] ?? noDiscount,
   })), discount);
 }
 
@@ -27,6 +36,7 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [kind, setKind] = useState<Discount["kind"]>("fixed");
   const [discountText, setDiscountText] = useState("");
+  const [lineDrafts, setLineDrafts] = useState<DiscountDraft[]>([]);
   const [customerPhone, setCustomerPhone] = useState("");
   const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
@@ -34,9 +44,9 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
   const [uncertain, setUncertain] = useState(false);
   const [error, setError] = useState("");
 
-  const discountValue = parseHundredths(discountText || "0");
-  const discount = { kind, value: discountValue ?? 0 };
-  const pricing = discountValue === null || (kind === "percent" && discountValue > 10_000) ? null : pricedItems(items, discount);
+  const discount = readDiscountDraft({ kind, text: discountText });
+  const lineDiscounts = lineDrafts.map(readDiscountDraft);
+  const pricing = discount ? pricedItems(items, discount, lineDiscounts) : null;
   const total = Number(pricing?.total ?? 0n);
   const tax = Number(pricing?.lines.reduce((sum, line) => sum + line.taxPaisa, 0n) ?? 0n);
   const paid = drafts.reduce((sum, draft) => sum + (parseHundredths(draft.amount) ?? 0), 0);
@@ -50,11 +60,19 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
   function updateDiscount(nextKind: Discount["kind"], value: string) {
     setKind(nextKind);
     setDiscountText(value);
-    const parsed = parseHundredths(value || "0");
-    if (drafts.length === 1 && parsed !== null && (nextKind !== "percent" || parsed <= 10_000)) {
-      const next = pricedItems(items, { kind: nextKind, value: parsed });
-      if (next) updateDraft(0, { amount: String(Number(next.total) / 100) });
-    }
+    adjustSinglePayment(readDiscountDraft({ kind: nextKind, text: value }), lineDiscounts);
+  }
+
+  function adjustSinglePayment(nextDiscount: Discount | null, nextLines: (Discount | null)[]) {
+    if (drafts.length !== 1 || !nextDiscount) return;
+    const next = pricedItems(items, nextDiscount, nextLines);
+    if (next) updateDraft(0, { amount: String(Number(next.total) / 100) });
+  }
+
+  function updateLineDiscount(index: number, change: Partial<DiscountDraft>) {
+    const next = lineDrafts.map((draft, position) => position === index ? { ...draft, ...change } : draft);
+    setLineDrafts(next);
+    adjustSinglePayment(discount, next.map(readDiscountDraft));
   }
 
   async function submit() {
@@ -66,7 +84,7 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
     try {
       const body = JSON.stringify({
           id: attempt.current,
-          items: items.map(({ variantId, rollId, quantity }) => ({ variantId, rollId, quantity })),
+          items: items.map(({ variantId, rollId, quantity }, index) => ({ variantId, rollId, quantity, discount: lineDiscounts[index] })),
           discount, customerPhone,
           approval: username || pin ? { username: username.trim().toLowerCase(), pin } : null,
           payments: drafts.map(({ tenderId, amount, reference, received }) => ({
@@ -102,6 +120,7 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
       attempt.current = null;
       setKind("fixed");
       setDiscountText("");
+      setLineDrafts(items.map(() => ({ kind: "fixed", text: "" })));
       setCustomerPhone("");
       setUsername("");
       setPin("");
@@ -109,8 +128,8 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
       setDrafts([{ tenderId: tenders[0].id, amount: String(Number(initial?.total ?? 0n) / 100), received: "", reference: "" }]);
       setError("");
       dialog.current?.showModal();
-    }}>Take payment</button>
-    <dialog ref={dialog} onCancel={(event) => { if (locked) event.preventDefault(); }}>
+    }}><CreditCard size={18} /> Take payment</button>
+    <dialog className="checkout-payment" ref={dialog} onCancel={(event) => { if (locked) event.preventDefault(); }}>
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <h2>Take payment</h2>
         <fieldset disabled={locked}>
@@ -122,6 +141,21 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
           <details><summary>Manager approval</summary>
             <label>Username<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" /></label>
             <label>PIN<input value={pin} onChange={(event) => setPin(event.target.value)} type="password" inputMode="numeric" maxLength={6} autoComplete="off" /></label>
+          </details>
+        </fieldset>
+        <fieldset disabled={locked}>
+          <legend>Item discounts</legend>
+          <details><summary>Discount individual items</summary>
+            {items.map((item, index) => {
+              const draft = lineDrafts[index];
+              if (!draft) return null;
+              return <div className="payment-row" key={`${item.variantId}/${item.rollId ?? ""}`}>
+                <label>{item.name}<select aria-label={`Discount type for ${item.name}`} value={draft.kind} onChange={(event) => updateLineDiscount(index, { kind: event.target.value === "percent" ? "percent" : "fixed" })}>
+                  <option value="fixed">PKR amount</option><option value="percent">Percentage</option>
+                </select></label>
+                <label>Discount<input aria-label={`Discount for ${item.name}`} inputMode="decimal" value={draft.text} onChange={(event) => updateLineDiscount(index, { text: event.target.value })} /></label>
+              </div>;
+            })}
           </details>
         </fieldset>
         <label>Customer phone (optional)<input value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} type="tel" disabled={locked} maxLength={17} /></label>
@@ -151,4 +185,3 @@ export function SalePayment({ items, tenders, scope, onSaved }: {
     </dialog>
   </>;
 }
-

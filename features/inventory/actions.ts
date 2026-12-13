@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { database } from "../../prisma/client";
 import { Prisma } from "../../prisma/generated/client";
 import { staffSession } from "../access/session";
-import { addVariant, countStock, createArticle, editCategory, returnPurchase, field, InventoryError, receiveStock } from "./inventory";
+import { addVariant, convertRemnant, countStock, createArticle, editCategory, returnPurchase, field, InventoryError, receiveStock } from "./inventory";
 
 export type ActionState = { message: string; ok: boolean };
-const tasks = ["category", "brand", "collection", "article", "receive", "count", "tender", "category edit", "variant", "purchase return"] as const;
+const tasks = ["category", "brand", "collection", "article", "receive", "count", "tender", "category edit", "variant", "purchase return", "remnant"] as const;
 type Task = typeof tasks[number];
 
 export async function updateInventory(task: Task, _: ActionState, data: FormData): Promise<ActionState> {
@@ -15,7 +15,7 @@ export async function updateInventory(task: Task, _: ActionState, data: FormData
   if (!session || session.staff.role === "CASHIER" || !tasks.includes(task)) {
     return { ok: false, message: "Inventory access requires an owner or manager." };
   }
-  if (session.staff.role !== "OWNER" && !(["receive", "purchase return", "count"] as Task[]).includes(task)) {
+  if (session.staff.role !== "OWNER" && !(["receive", "purchase return", "count", "remnant"] as Task[]).includes(task)) {
     return { ok: false, message: "This change requires the owner." };
   }
   const manager = { actorId: session.staff.id, locationId: session.counter.locationId };
@@ -26,6 +26,7 @@ export async function updateInventory(task: Task, _: ActionState, data: FormData
       case "purchase return": await returnPurchase(manager, data); break;
       case "article": await createArticle(manager, data); break;
       case "receive": await receiveStock(manager, data); break;
+      case "remnant": await convertRemnant(manager, data); break;
       case "count": await countStock(manager, data); break;
       case "brand": await database.brand.create({ data: { name: field(data, "name") } }); break;
       case "category": {
@@ -60,4 +61,3 @@ export async function updateInventory(task: Task, _: ActionState, data: FormData
   revalidatePath("/");
   return { ok: true, message: "Saved." };
 }
-

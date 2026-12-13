@@ -17,17 +17,18 @@ h1, h2, p { margin: 0; }
 h1 { font: 500 clamp(2.4rem, 5vw, 3.6rem)/1.05 Georgia, serif; letter-spacing: -.05em; }
 h2 { font-size: 1.15rem; }
 small { display: block; font-size: .82rem; }
-.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100dvh; }
-.sidebar { display: flex; flex-direction: column; gap: 42px; padding: 26px 16px 22px; background: #171b18; color: #f8f9f4; }
+.shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100dvh; }
+.sidebar { position: sticky; top: 0; height: 100dvh; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 15px; padding: 18px 12px 14px; background: #171b18; color: #f8f9f4; }
+.sidebar > * { flex-shrink: 0; }
 .brand, .store { display: flex; align-items: center; gap: 12px; padding-inline: 5px; }
-.brand { font: 500 1.18rem Georgia, serif; }
+.brand { font: 500 1.06rem Georgia, serif; }
 .brand small, .store small { color: #b9c4ba; margin-top: 4px; font-family: system-ui, sans-serif; }
-.monogram { display: grid; place-items: center; width: 43px; height: 43px; border: 1px solid #7e9383; border-radius: 12px; color: #d2e7d5; flex: none; }
+.monogram { display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid #7e9383; border-radius: 9px; color: #d2e7d5; flex: none; }
 .sidebar nav { display: grid; gap: 6px; }
 .sidebar nav button { display: flex; align-items: center; gap: 11px; text-align: left; border: 0; border-radius: 9px; padding: 12px; background: transparent; color: #dbe4dc; }
 .sidebar nav button:hover, .sidebar nav .active { background: #2a4133; color: white; }
 .sidebar nav span { margin-left: auto; font-size: .83rem; }
-.store { margin-top: auto; border-top: 1px solid #38443a; padding-top: 20px; font-size: .9rem; }
+.store { margin-top: auto; border-top: 1px solid #38443a; padding-top: 12px; font-size: .9rem; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 28px; min-height: 69px; background: white; border-bottom: 1px solid var(--line); }
 .topbar > div { display: flex; align-items: center; gap: 10px; font-size: .9rem; color: var(--muted); }
 .topbar strong { color: var(--ink); }
@@ -97,8 +98,8 @@ dialog label { display: grid; gap: 4px; font-size: .875rem; }
 dialog input, dialog select { border: 1px solid var(--line); color: var(--ink); background: white; border-radius: 7px; min-width: 0; width: 100%; padding: 8px; }
 .payment-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(76px, .55fr) auto; gap: 8px; align-items: end; }
 .receipt-line { border-bottom: 1px solid var(--line); padding-bottom: 7px; }
-@media (max-width: 1050px) { .shell { grid-template-columns: 190px minmax(0, 1fr); } .workspace { padding: 20px; gap: 16px; } }
-@media (max-width: 850px) { .shell { display: block; } .sidebar { flex-direction: row; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding: 12px; } .sidebar nav { display: flex; gap: 4px; flex-wrap: wrap; } .sidebar nav button { padding: 8px; } .store { display: none; } }
+@media (max-width: 1050px) { .shell { grid-template-columns: 184px minmax(0, 1fr); } .workspace { padding: 20px; gap: 16px; } }
+@media (max-width: 850px) { .shell { display: block; } .sidebar { position: static; height: auto; overflow: visible; flex-direction: row; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px; } .sidebar nav { display: flex; gap: 4px; flex-wrap: wrap; } .sidebar nav button { padding: 8px; } .store { display: none; } }
 @media (max-width: 620px) { .workspace { grid-template-columns: 1fr; padding: 15px; } .topbar { padding-inline: 15px; } .topbar > div { gap: 5px; font-size: .8rem; } .bill { position: static; min-height: 340px; } .products { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .operations { max-width: 1120px; margin: auto; padding: 32px 20px; }

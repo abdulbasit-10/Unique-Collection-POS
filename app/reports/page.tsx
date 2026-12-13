@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { CounterDetail } from "../../features/presentation/counter-detail";
 import { redirect } from "next/navigation";
 import { staffSession } from "../../features/access/session";
 import { reportData } from "../../features/reports/reports";
@@ -22,7 +22,7 @@ function ReportTable({ title, fields, rows }: { title: string; fields: string[];
   </section>;
 }
 
-export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ start?: string; end?: string; group?: string }> }) {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ start?: string; end?: string; group?: string; stockBrand?: string; stockCategory?: string; stockCollection?: string; low?: string }> }) {
   const session = await staffSession();
   if (!session) redirect("/sign-in");
   if (session.staff.role === "CASHIER") redirect("/");
@@ -36,8 +36,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const valid = end >= start && endAt.getTime() - startAt.getTime() <= 366 * 86_400_000;
   const report = valid ? await reportData(session.counter.locationId, startAt, endAt, group) : null;
   const owner = session.staff.role === "OWNER";
-  return <main className="operations">
-    <div className="no-print"><Link href="/">Back to checkout</Link><h1>Reports</h1>
+  const choices = (key: "brand" | "category" | "collection") =>
+    [...new Set(report?.balances.map((row) => row[key]).filter(Boolean) ?? [])].sort();
+  const stockRows = report?.balances.filter((row) =>
+    (!params.stockBrand || row.brand === params.stockBrand) &&
+    (!params.stockCategory || row.category === params.stockCategory) &&
+    (!params.stockCollection || row.collection === params.stockCollection) &&
+    (params.low !== "yes" || row.low)) ?? [];
+  return <CounterDetail session={session} section="/reports" description="Review sales, tender totals and stock for the selected period.">
+    <div className="no-print operations-card detail-filter">
       <form className="operations-form">
         <label>From<input type="date" name="start" defaultValue={start} required /></label>
         <label>Through<input type="date" name="end" defaultValue={end} required /></label>
@@ -52,9 +59,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       <ReportTable title="Tender summary" fields={["Tender", "Collected", "Refunded", "Net"]}
         rows={report.tenders.map(([name, row]) => [name, amount(row.paid), amount(row.refund), amount(row.paid - row.refund)])} />
       <p>Closed shift cash variance {amount(report.cashVariance)}</p>
+      <section className="operations-card no-print"><h2>Stock filters</h2>
+        <form className="operations-form" action="#stock-report">
+          <input type="hidden" name="start" value={start} /><input type="hidden" name="end" value={end} /><input type="hidden" name="group" value={group} />
+          <label>Brand<select name="stockBrand" defaultValue={params.stockBrand ?? ""}><option value="">All brands</option>{choices("brand").map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label>Category<select name="stockCategory" defaultValue={params.stockCategory ?? ""}><option value="">All categories</option>{choices("category").map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label>Collection<select name="stockCollection" defaultValue={params.stockCollection ?? ""}><option value="">All collections</option>{choices("collection").map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label><span><input type="checkbox" name="low" value="yes" defaultChecked={params.low === "yes"} /> Low stock only</span></label>
+          <button className="secondary">Apply stock filters</button>
+        </form>
+      </section>
+      <div id="stock-report">
       <ReportTable title="Stock on hand" fields={["SKU", "Article", "Brand", "Collection", "Category", "Quantity", "Reorder status", "Retail value", ...(owner ? ["Cost value"] : [])]}
-        rows={report.balances.map((row) => [row.sku, row.article, row.brand, row.collection, row.category, row.quantity / 100, row.low ? "Low" : "In stock", amount(row.retail), ...(owner ? [amount(row.cost)] : [])])} />
+        rows={stockRows.map((row) => [row.sku, row.article, row.brand, row.collection, row.category, `${row.quantity / 100} ${row.unit === "METER" ? "m" : "pcs"}`, row.low ? "Low" : "In stock", amount(row.retail), ...(owner ? [amount(row.cost)] : [])])} />
+      </div>
     </>}
-  </main>;
+  </CounterDetail>;
 }
-

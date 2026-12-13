@@ -75,6 +75,11 @@ export async function createArticle(manager: Manager, data: FormData) {
 export async function receiveStock(manager: Manager, data: FormData) {
   const supplierName = field(data, "supplier");
   const reference = field(data, "invoice reference");
+  const invoice = field(data, "invoice date", 10);
+  const invoiceDate = new Date(invoice + "T00:00:00Z");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(invoice) || !Number.isFinite(invoiceDate.getTime()) || invoiceDate.toISOString().slice(0, 10) !== invoice) {
+    throw new InventoryError("Enter a valid supplier invoice date.");
+  }
   const rows = field(data, "lines", 8000).split(/\r?\n/).map((row) => row.split("|").map((value) => value.trim()));
   if (rows.length > 50 || rows.some((row) => row.length < 3 || row.length > 5)) throw new InventoryError("Enter up to 50 valid stock rows.");
 
@@ -83,7 +88,7 @@ export async function receiveStock(manager: Manager, data: FormData) {
       where: { name: supplierName }, create: { name: supplierName }, update: {},
     });
     const purchase = await tx.purchase.create({ data: {
-      locationId: manager.locationId, supplierId: supplier.id, reference, recordedBy: manager.actorId,
+      locationId: manager.locationId, supplierId: supplier.id, reference, invoiceDate, recordedBy: manager.actorId,
     } });
     for (const [sku, rawQuantity, rawCost, rollReference, manufacturer] of rows) {
       const quantity = decimal(rawQuantity, false);
@@ -222,3 +227,35 @@ export async function returnPurchase(manager: Manager, data: FormData) {
   }, { isolationLevel: "Serializable" });
 }
 
+/** Converts a measured fabric remnant to one unit of a separately priced piece SKU. */
+export async function convertRemnant(manager: Manager, data: FormData) {
+  const sku = field(data, "fabric SKU");
+  const reference = field(data, "roll reference");
+  const targetSku = field(data, "cut piece SKU");
+  const meters = decimal(field(data, "meters"), false);
+  const reason = field(data, "reason", 300);
+
+  await database.$transaction(async (tx) => {
+    const roll = await tx.fabricRoll.findFirst({
+      where: { locationId: manager.locationId, reference, variant: { sku, active: true, article: { category: { unit: "METER" } } } },
+    });
+    if (!roll) throw new InventoryError("Fabric roll is unavailable at this location.");
+    const target = await tx.variant.findUnique({
+      where: { sku: targetSku, active: true, article: { category: { unit: "PIECE" } } },
+    });
+    if (!target) throw new InventoryError("Select an active cut-piece SKU priced per piece.");
+    const balance = await tx.stockMovement.aggregate({
+      where: { locationId: manager.locationId, variantId: roll.variantId, rollId: roll.id, condition: "SELLABLE" },
+      _sum: { quantity: true },
+    });
+    if (!balance._sum.quantity?.gte(meters)) throw new InventoryError("The remnant exceeds the fabric roll's sellable balance.");
+    const event = await tx.auditEntry.create({ data: {
+      ...manager, action: "FABRIC_REMNANT_CONVERTED", subject: roll.id,
+      detail: { targetSku, meters: meters.toFixed(2), reason },
+    } });
+    await tx.stockMovement.createMany({ data: [
+      { ...manager, variantId: roll.variantId, rollId: roll.id, quantity: meters.negated(), type: "ADJUSTMENT", referenceId: event.id, reason },
+      { ...manager, variantId: target.id, quantity: 1, type: "ADJUSTMENT", referenceId: event.id, reason },
+    ] });
+  }, { isolationLevel: "Serializable" });
+}

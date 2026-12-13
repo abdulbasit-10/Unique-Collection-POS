@@ -1,3 +1,4 @@
+import { CounterDetail } from "../../../features/presentation/counter-detail";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { database } from "../../../prisma/client";
@@ -37,9 +38,9 @@ export default async function LabelPage({ searchParams }: { searchParams: Promis
   });
   const valid = labels.length > 0 && labels.every(({ count }) => Number.isInteger(count) && count > 0)
     && labels.reduce((sum, { count }) => sum + count, 0) <= 1000;
-  return <main className="operations">
-    <div className="no-print">
-      <Link href="/inventory">Back to inventory</Link><h1>Barcode labels</h1>
+  return <CounterDetail session={session} section="/inventory" description="Preview, size and print labels by barcode or goods receipt." title="Barcode labels">
+    <div className="no-print operations-card detail-filter">
+      <Link href="/inventory">Back to inventory</Link>
       <form className="operations-form">
         {purchase ? <input type="hidden" name="purchase" value={purchase.id} /> : <>
           <label>POS barcode<input name="barcode" defaultValue={params.barcode} required /></label>
@@ -61,5 +62,5 @@ export default async function LabelPage({ searchParams }: { searchParams: Promis
         <span>{source.code}</span>
       </article>
     )))}</div>
-  </main>;
+  </CounterDetail>;
 }
