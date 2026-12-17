@@ -36,6 +36,40 @@ model Location {
   stockCounts StockCount[]
   movements StockMovement[]
   sales     Sale[]
+  customers Customer[]
+}
+
+model Customer {
+  id         String   @id @default(uuid())
+  locationId String
+  phone      String
+  name       String
+  city       String?
+  creditLimitPaisa BigInt @default(0)
+  creditEntries CustomerCreditEntry[]
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@unique([locationId, phone])
+  @@index([locationId, name])
+}
+
+model CustomerCreditEntry {
+  id          String   @id @db.Uuid
+  customerId  String
+  saleId      String   @db.Uuid
+  kind        String
+  amountPaisa BigInt
+  actorId     String
+  shiftId     String
+  tenderId    String?
+  reference   String?
+  createdAt   DateTime @default(now())
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  tender      Tender?  @relation(fields: [tenderId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@index([saleId])
 }
 
 model Category {
@@ -66,6 +100,7 @@ model Article {
   id                 String      @id @default(uuid())
   designNumber       String      @unique
   name               String
+  imageUrls          String[]    @default([])
   retailPricePaisa   BigInt
   costPricePaisa     BigInt
   taxBasisPoints     Int @default(0)
@@ -142,6 +177,7 @@ model Sale {
   receiptNumber    String    @unique
   locationId       String
   cashierId        String
+  salespersonId    String?
   shiftId          String
   totalPaisa       BigInt
   discountPaisa    BigInt
@@ -154,11 +190,14 @@ model Sale {
   fiscalFeePaisa   BigInt
   createdAt        DateTime  @default(now())
   location         Location  @relation(fields: [locationId], references: [id])
+  salesperson      StaffAccount? @relation("SaleSalesperson", fields: [salespersonId], references: [id], onDelete: Restrict)
   lines            SaleLine[]
   payments         Payment[]
   returns          SaleReturn[]
+  creditEntries    CustomerCreditEntry[]
 
   @@index([locationId, createdAt])
+  @@index([locationId, customerPhone])
 }
 
 model SaleLine {
@@ -187,6 +226,7 @@ model Tender {
   active   Boolean   @default(true)
   payments Payment[]
   refunds  SaleRefund[]
+  customerCreditEntries CustomerCreditEntry[]
 }
 
 model Payment {
@@ -198,6 +238,7 @@ model Payment {
   receivedPaisa BigInt?
   sale        Sale    @relation(fields: [saleId], references: [id])
   tender      Tender  @relation(fields: [tenderId], references: [id])
+  storeCredit StoreCreditRedemption?
 }
 
 model CounterShift {
@@ -232,6 +273,7 @@ model StaffAccount {
   role         StaffRole
   active       Boolean     @default(true)
   sessions     StaffSession[]
+  attributedSales Sale[] @relation("SaleSalesperson")
 }
 
 model RegisteredCounter {
@@ -322,6 +364,7 @@ model SaleReturn {
   sale        Sale            @relation(fields: [saleId], references: [id])
   lines       SaleReturnLine[]
   refunds     SaleRefund[]
+  voucher     StoreCreditVoucher?
 
   @@index([locationId, createdAt])
   @@index([saleId])
@@ -378,4 +421,78 @@ model StockCountLine {
   stockCount   StockCount @relation(fields: [stockCountId], references: [id])
 
   @@index([stockCountId])
+}
+
+model StoreCreditVoucher {
+  id             String                  @id @default(uuid())
+  code           String                  @unique
+  locationId     String
+  returnId       String?                 @unique @db.Uuid
+  issuedPaisa    BigInt
+  remainingPaisa BigInt
+  createdAt      DateTime                @default(now())
+  saleReturn     SaleReturn?             @relation(fields: [returnId], references: [id])
+  unreceiptedReturnId String? @unique @db.Uuid
+  unreceiptedReturn UnreceiptedReturn? @relation(fields: [unreceiptedReturnId], references: [id])
+  redemptions    StoreCreditRedemption[]
+
+  @@index([locationId])
+}
+
+model StoreCreditRedemption {
+  id          String             @id @default(uuid())
+  voucherId   String
+  paymentId   String             @unique
+  amountPaisa BigInt
+  createdAt   DateTime           @default(now())
+  voucher     StoreCreditVoucher @relation(fields: [voucherId], references: [id])
+  payment     Payment            @relation(fields: [paymentId], references: [id])
+}
+
+model OfflinePermit {
+  id         String   @id @default(uuid())
+  locationId String
+  counterId  String
+  cashierId  String
+  shiftId    String
+  tenderId   String
+  issuedAt   DateTime @default(now())
+  expiresAt  DateTime
+  catalogue  Json
+  tenders    Json
+  nextNumber Int      @default(1)
+
+  @@index([counterId, cashierId, expiresAt])
+}
+
+model UnreceiptedReturn {
+  id          String   @id @default(uuid()) @db.Uuid
+  locationId  String
+  shiftId     String
+  approvedBy  String
+  variantId   String
+  rollId      String?
+  description String
+  quantity    Decimal @db.Decimal(10, 2)
+  condition   StockCondition
+  reason      String
+  amountPaisa BigInt
+  createdAt   DateTime @default(now())
+  voucher     StoreCreditVoucher?
+
+  @@index([locationId, createdAt])
+}
+
+model FiscalDocument {
+  sourceType     String
+  sourceId       String   @db.Uuid
+  locationId     String
+  recordedAt     DateTime
+  status         String   @default("PENDING")
+  invoiceNumber  String?
+  posId          String?
+  qrData         String?
+
+  @@id([sourceType, sourceId])
+  @@index([locationId, status, recordedAt])
 }

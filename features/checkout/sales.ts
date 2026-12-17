@@ -2,10 +2,15 @@ import { Prisma } from "../../prisma/generated/client";
 import { verifyPassword } from "../access/password";
 import { discountAmount, type Discount, noDiscount, pricedLines } from "./pricing";
 import { database } from "../../prisma/client";
+import { redeemCredit, StoreCreditError, voucherReference } from "../payments/store-credit";
+import { isCustomerCredit, isStoreCredit } from "../payments/tender";
+import { chargeCustomerCredit, CreditError } from "../customers/credit";
+import { customerPhoneKey } from "./customer-phone";
+import { may } from "../access/permissions";
 
 type SaleItem = { variantId: string; rollId: string | null; quantity: number; discount?: Discount };
 type SalePayment = { tenderId: string; amount: number; reference: string | null; received: number | null };
-type SaleInput = { id: string; items: SaleItem[]; payments: SalePayment[]; discount: Discount; customerPhone: string | null; approval: { username: string; pin: string } | null };
+type SaleInput = { id: string; items: SaleItem[]; payments: SalePayment[]; discount: Discount; customerPhone: string | null; salespersonId?: string | null; approval: { username: string; pin: string } | null };
 type Counter = { locationId: string; cashierId: string };
 
 export class SaleError extends Error {}
@@ -61,8 +66,9 @@ export function readSale(value: unknown): SaleInput {
   });
   const discount = readDiscount(value.discount);
 
-  const customerPhone = typeof value.customerPhone === "string" ? value.customerPhone.trim() : "";
-  if (customerPhone && !/^\+?[0-9]{7,16}$/.test(customerPhone)) throw new SaleError("Enter a valid customer phone.");
+  const submittedPhone = typeof value.customerPhone === "string" ? value.customerPhone.trim() : "";
+  const customerPhone = submittedPhone.length <= 24 ? customerPhoneKey(submittedPhone) : null;
+  if (submittedPhone && !customerPhone) throw new SaleError("Enter a valid customer phone.");
   let approval: SaleInput["approval"] = null;
   if (value.approval != null) {
     const item = value.approval;
@@ -70,7 +76,11 @@ export function readSale(value: unknown): SaleInput {
         typeof item.pin !== "string" || !/^\d{6}$/.test(item.pin)) throw new SaleError("Enter the approver username and six-digit PIN.");
     approval = { username: item.username, pin: item.pin };
   }
-  return { id: value.id, items, payments, discount, customerPhone: customerPhone || null, approval };
+  const salespersonId = value.salespersonId == null || value.salespersonId === "" ? null : value.salespersonId;
+  if (salespersonId !== null && (typeof salespersonId !== "string" || !/^[0-9a-f-]{36}$/i.test(salespersonId))) {
+    throw new SaleError("Choose a valid salesperson.");
+  }
+  return { id: value.id, items, payments, discount, customerPhone: customerPhone || null, salespersonId, approval };
 }
 
 async function priceItem(tx: Prisma.TransactionClient, locationId: string, item: SaleItem) {
@@ -124,7 +134,7 @@ async function approveDiscount(tx: Prisma.TransactionClient, input: SaleInput, c
   const approver = await tx.staffAccount.findUnique({ where: {
     username: input.approval.username, active: true, role: { in: ["OWNER", "MANAGER"] },
   } });
-  if (!approver?.pinHash || !verifyPassword(input.approval.pin, approver.pinHash)) {
+  if (!approver?.pinHash || !may(approver.role, "discountApproval") || !verifyPassword(input.approval.pin, approver.pinHash)) {
     failedApprovals.set(cashierId, { count: previous && previous.until > now ? previous.count + 1 : 1, until: now + 900_000 });
     throw new SaleError("Approval PIN is invalid.");
   }
@@ -137,7 +147,7 @@ export async function saveSale(input: SaleInput, counter: Counter) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await database.$transaction(async (tx) => {
-        const existing = await tx.sale.findUnique({ where: { id: input.id }, include: { lines: true, payments: true } });
+        const existing = await tx.sale.findUnique({ where: { id: input.id }, include: { lines: true, payments: { include: { storeCredit: { select: { id: true } } } } } });
         if (existing) {
           if (existing.locationId !== counter.locationId || existing.cashierId !== counter.cashierId) {
             throw new SaleError("Sale reference is already in use.");
@@ -146,11 +156,14 @@ export async function saveSale(input: SaleInput, counter: Counter) {
             [line.variantId, line.rollId, line.quantity.mul(100).toNumber()]);
           const currentItems = input.items.map((item) => [item.variantId, item.rollId, item.quantity]);
           const previousPayments = existing.payments.map((payment) => [payment.tenderId, Number(payment.amountPaisa), payment.reference, payment.receivedPaisa === null ? null : Number(payment.receivedPaisa)]);
-          const currentPayments = input.payments.map((payment) => [payment.tenderId, payment.amount, payment.reference, payment.received]);
+          const creditTenders = new Set(existing.payments.filter((payment) => payment.storeCredit).map((payment) => payment.tenderId));
+          const currentPayments = input.payments.map((payment) => [payment.tenderId, payment.amount,
+            payment.reference && creditTenders.has(payment.tenderId) ? voucherReference(payment.reference) : payment.reference, payment.received]);
           const signature = (rows: (string | number | null)[][]) =>
             JSON.stringify(rows.map((row) => JSON.stringify(row)).sort());
           if (signature(previousItems) !== signature(currentItems) ||
-              signature(previousPayments) !== signature(currentPayments) || existing.customerPhone !== input.customerPhone) {
+              signature(previousPayments) !== signature(currentPayments) || customerPhoneKey(existing.customerPhone ?? "") !== input.customerPhone ||
+              existing.salespersonId !== (input.salespersonId ?? null)) {
             throw new SaleError("Sale reference was already used for different details.");
           }
           const savedLines = input.items.map((item) => existing.lines.find((line) =>
@@ -171,13 +184,26 @@ export async function saveSale(input: SaleInput, counter: Counter) {
           orderBy: { openedAt: "desc" },
         });
         if (!shift) throw new SaleError("Open a cashier shift before saving a sale.");
+        if (input.salespersonId && !await tx.staffAccount.findUnique({ where: { id: input.salespersonId, active: true }, select: { id: true } })) {
+          throw new SaleError("The selected salesperson is no longer active.");
+        }
 
         const tenderIds = [...new Set(input.payments.map(({ tenderId }) => tenderId))];
         const available = await tx.tender.findMany({ where: { id: { in: tenderIds }, active: true } });
         if (available.length !== tenderIds.length) throw new SaleError("A payment method is no longer available.");
+        const names = new Map(available.map(({ id, name }) => [id, name]));
+        if (input.payments.filter((entry) => isCustomerCredit(names.get(entry.tenderId))).length > 1) throw new SaleError("Use one udhaar payment line per sale.");
+        const vouchers = new Map<string, string>();
         for (const payment of input.payments) {
-          const cash = available.find(({ id }) => id === payment.tenderId)?.name === "Cash";
-          if (!cash && !payment.reference) throw new SaleError("Enter the reference for each non-cash tender.");
+          const name = names.get(payment.tenderId);
+          const cash = name === "Cash";
+          if (!cash && !isCustomerCredit(name) && !payment.reference) throw new SaleError("Enter the reference for each non-cash tender.");
+          if (isCustomerCredit(name) && payment.reference) throw new SaleError("Udhaar uses the customer phone as its account reference.");
+          if (isStoreCredit(name) && payment.reference) {
+            const reference = voucherReference(payment.reference);
+            if (vouchers.has(reference)) throw new SaleError("Enter each voucher once per sale.");
+            vouchers.set(reference, payment.reference);
+          }
           if (payment.received !== null && (!cash || payment.received < payment.amount)) {
             throw new SaleError("Cash received must cover the allocated cash payment.");
           }
@@ -205,6 +231,7 @@ export async function saveSale(input: SaleInput, counter: Counter) {
             discountPaisa: pricing.discountPaisa,
             discountApprovedBy,
             customerPhone: input.customerPhone,
+            salespersonId: input.salespersonId,
             taxPaisa,
             fiscalFeePaisa: 0n,
             lines: {
@@ -213,11 +240,19 @@ export async function saveSale(input: SaleInput, counter: Counter) {
               })),
             },
             payments: {
-              create: input.payments.map(({ tenderId, amount, reference, received }) => ({ tenderId, amountPaisa: BigInt(amount), reference, receivedPaisa: received === null ? null : BigInt(received) })),
+              create: input.payments.map(({ tenderId, amount, reference, received }) => ({ tenderId, amountPaisa: BigInt(amount), reference: reference && isStoreCredit(names.get(tenderId)) ? voucherReference(reference) : reference, receivedPaisa: received === null ? null : BigInt(received) })),
             },
           },
-          include: { lines: true },
+          include: { lines: true, payments: true },
         });
+        const udhaar = sale.payments.reduce((total, payment) => isCustomerCredit(names.get(payment.tenderId)) ? total + payment.amountPaisa : total, 0n);
+        if (udhaar > 0n) await chargeCustomerCredit(tx, { locationId: counter.locationId, actorId: counter.cashierId }, input.customerPhone, sale.id, shift.id, udhaar);
+        for (const payment of sale.payments) {
+          if (!isStoreCredit(names.get(payment.tenderId))) continue;
+          const code = vouchers.get(payment.reference ?? "");
+          if (!code) throw new SaleError("Enter a store credit voucher.");
+          await redeemCredit(tx, counter.locationId, code, payment.id, payment.amountPaisa);
+        }
         if (pricing.discountPaisa > 0n) await tx.auditEntry.create({ data: {
           locationId: counter.locationId, actorId: counter.cashierId, action: "SALE_DISCOUNT", subject: sale.id,
           detail: { amountPaisa: pricing.discountPaisa.toString(), approver: discountApprovedBy },
@@ -236,6 +271,7 @@ export async function saveSale(input: SaleInput, counter: Counter) {
         return { receiptNumber: sale.receiptNumber };
       }, { isolationLevel: "Serializable" });
     } catch (error) {
+      if (error instanceof StoreCreditError || error instanceof CreditError) throw new SaleError(error.message);
       if (attempt >= 3 || !(error instanceof Prisma.PrismaClientKnownRequestError) ||
           !["P2034", "P2002"].includes(error.code)) throw error;
     }

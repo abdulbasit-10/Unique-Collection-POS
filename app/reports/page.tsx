@@ -1,3 +1,6 @@
+import { Text } from "../../features/presentation/language";
+import { may } from "../../features/access/permissions";
+import Link from "next/link";
 import { CounterDetail } from "../../features/presentation/counter-detail";
 import { redirect } from "next/navigation";
 import { staffSession } from "../../features/access/session";
@@ -15,17 +18,17 @@ const amount = (paisa: bigint) => {
   return `${paisa < 0n ? "-" : ""}${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
 };
 function ReportTable({ title, fields, rows }: { title: string; fields: string[]; rows: (string | number)[][] }) {
-  return <section className="operations-card"><h2>{title}</h2><CsvButton filename={`${title}.csv`} headings={fields} rows={rows} />
-    <table><thead><tr>{fields.map((heading) => <th key={heading}>{heading}</th>)}</tr></thead>
+  return <section className="operations-card"><h2><Text>{title}</Text></h2><CsvButton filename={`${title}.csv`} headings={fields} rows={rows} />
+    <table><thead><tr>{fields.map((heading) => <th key={heading}><Text>{heading}</Text></th>)}</tr></thead>
       <tbody>{rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>
-    </table>{!rows.length && <p>No records for this selection.</p>}
+    </table>{!rows.length && <p><Text>No records for this selection.</Text></p>}
   </section>;
 }
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ start?: string; end?: string; group?: string; stockBrand?: string; stockCategory?: string; stockCollection?: string; low?: string }> }) {
   const session = await staffSession();
   if (!session) redirect("/sign-in");
-  if (session.staff.role === "CASHIER") redirect("/");
+  if (!may(session.staff.role, "reports")) redirect("/");
   const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
   const params = await searchParams;
   const start = day(params.start, today);
@@ -45,28 +48,31 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     (params.low !== "yes" || row.low)) ?? [];
   return <CounterDetail session={session} section="/reports" description="Review sales, tender totals and stock for the selected period.">
     <div className="no-print operations-card detail-filter">
+      {owner && <Link className="secondary" href="/reports/fiscal"><Text>Fiscal queue</Text></Link>}
       <form className="operations-form">
-        <label>From<input type="date" name="start" defaultValue={start} required /></label>
-        <label>Through<input type="date" name="end" defaultValue={end} required /></label>
-        <label>Group sales by<select name="group" defaultValue={group}><option value="article">Article</option><option value="brand">Brand</option><option value="category">Category</option></select></label>
-        <button className="secondary">Run reports</button>
+        <label><Text>From</Text><input type="date" name="start" defaultValue={start} required /></label>
+        <label><Text>Through</Text><input type="date" name="end" defaultValue={end} required /></label>
+        <label><Text>Group sales by</Text><select name="group" defaultValue={group}><option value="article"><Text>Article</Text></option><option value="brand"><Text>Brand</Text></option><option value="category"><Text>Category</Text></option></select></label>
+        <button className="secondary"><Text>Run reports</Text></button>
       </form><PrintButton />
     </div>
-    {!report ? <p>Choose a valid date range of up to 366 days.</p> : <>
+    {!report ? <p><Text>Choose a valid date range of up to 366 days.</Text></p> : <>
       <p>{start} to {end} · PKR</p>
       <ReportTable title="Sales and returns" fields={["Group", "Net quantity", "Sales", "Discounts", "Refunds", ...(owner ? ["Gross profit"] : [])]}
         rows={report.sales.map((row) => [row.group, row.quantity / 100, amount(row.revenue), amount(row.discount), amount(row.refund), ...(owner ? [amount(row.revenue - row.refund - row.cost)] : [])])} />
-      <ReportTable title="Tender summary" fields={["Tender", "Collected", "Refunded", "Net"]}
+      <ReportTable title="Tender summary" fields={["Tender", "Applied to sales", "Refunded", "Net"]}
         rows={report.tenders.map(([name, row]) => [name, amount(row.paid), amount(row.refund), amount(row.paid - row.refund)])} />
-      <p>Closed shift cash variance {amount(report.cashVariance)}</p>
-      <section className="operations-card no-print"><h2>Stock filters</h2>
+      <ReportTable title="Sales by salesperson" fields={["Salesperson", "Receipts", "Collected before refunds"]}
+        rows={report.salespeople.map((row) => [row.name, row.receipts, amount(row.collectedPaisa)])} />
+      <p><Text>Closed shift cash variance</Text> {amount(report.cashVariance)}</p>
+      <section className="operations-card no-print"><h2><Text>Stock filters</Text></h2>
         <form className="operations-form" action="#stock-report">
           <input type="hidden" name="start" value={start} /><input type="hidden" name="end" value={end} /><input type="hidden" name="group" value={group} />
-          <label>Brand<select name="stockBrand" defaultValue={params.stockBrand ?? ""}><option value="">All brands</option>{choices("brand").map((value) => <option key={value}>{value}</option>)}</select></label>
-          <label>Category<select name="stockCategory" defaultValue={params.stockCategory ?? ""}><option value="">All categories</option>{choices("category").map((value) => <option key={value}>{value}</option>)}</select></label>
-          <label>Collection<select name="stockCollection" defaultValue={params.stockCollection ?? ""}><option value="">All collections</option>{choices("collection").map((value) => <option key={value}>{value}</option>)}</select></label>
-          <label><span><input type="checkbox" name="low" value="yes" defaultChecked={params.low === "yes"} /> Low stock only</span></label>
-          <button className="secondary">Apply stock filters</button>
+          <label><Text>Brand</Text><select name="stockBrand" defaultValue={params.stockBrand ?? ""}><option value=""><Text>All brands</Text></option>{choices("brand").map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label><Text>Category</Text><select name="stockCategory" defaultValue={params.stockCategory ?? ""}><option value=""><Text>All categories</Text></option>{choices("category").map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label><Text>Collection</Text><select name="stockCollection" defaultValue={params.stockCollection ?? ""}><option value=""><Text>All collections</Text></option>{choices("collection").map((value) => <option key={value}>{value}</option>)}</select></label>
+          <label><span><input type="checkbox" name="low" value="yes" defaultChecked={params.low === "yes"} /> <Text>Low stock only</Text></span></label>
+          <button className="secondary"><Text>Apply stock filters</Text></button>
         </form>
       </section>
       <div id="stock-report">

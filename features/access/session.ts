@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { database } from "../../prisma/client";
 import { digest } from "./password";
+import { idleDeadline } from "./idle-policy";
 
 export const sessionCookie = "uc_pos_session";
 export const deviceCookie = "uc_pos_counter";
@@ -36,4 +37,15 @@ export async function staffSession() {
   });
   if (!session?.staff.active || !session.counter.active) return null;
   return session;
+}
+
+/** Only activity from the current, still authorized counter can renew its idle deadline. */
+export async function renewStaffSession(token: string | undefined, device: string | undefined, now = Date.now()) {
+  if (!token || !device || !/^[a-f0-9]{64}$/.test(token) || !/^[a-f0-9]{64}$/.test(device)) return null;
+  const deadline = idleDeadline(now);
+  const touched = await database.staffSession.updateMany({
+    where: { id: digest(token), expiresAt: { gt: new Date(now) }, staff: { active: true }, counter: { active: true, keyHash: digest(device) } },
+    data: { expiresAt: deadline },
+  });
+  return touched.count === 1 ? deadline.getTime() : null;
 }

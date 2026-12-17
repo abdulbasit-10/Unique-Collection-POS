@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { InventoryForm } from "./form";
 import { saveCount } from "./stock-count-actions";
+import { Text, useTranslation } from "../presentation/language";
 
 type CountItem = {
   key: string; description: string; sku: string; barcodes: string[];
@@ -10,18 +11,19 @@ type CountItem = {
 };
 
 export function StockCountForm({ items, brand }: { items: CountItem[]; brand: string }) {
+  const t = useTranslation();
   const [scope, setScope] = useState(brand ? "brand" : "selected");
   const [scanner, setScanner] = useState("");
   const [notice, setNotice] = useState("");
   const inputs = useRef(new Map<string, HTMLInputElement>());
 
   return <InventoryForm action={saveCount.bind(null, "submit")} title="Count sheet" submit="Submit for review">
-    <label>Count name<input name="name" maxLength={120} placeholder="Opening stock check" required /></label>
-    {brand ? <input type="hidden" name="scope" value="brand" /> : <label>Scope<select name="scope" value={scope} onChange={(event) => setScope(event.target.value)}>
-      <option value="selected">Selected items</option><option value="full">Full store</option>
+    <label><Text>Count name</Text><input name="name" maxLength={120} placeholder={t("Opening stock check")} required /></label>
+    {brand ? <input type="hidden" name="scope" value="brand" /> : <label><Text>Scope</Text><select name="scope" value={scope} onChange={(event) => setScope(event.target.value)}>
+      <option value="selected"><Text>Selected items</Text></option><option value="full"><Text>Full store</Text></option>
     </select></label>}
     <input type="hidden" name="brand" value={brand} />
-    <label>Find by barcode or SKU<input value={scanner} onChange={(event) => setScanner(event.target.value)} onKeyDown={(event) => {
+    <label><Text>Find by barcode or SKU</Text><input value={scanner} onChange={(event) => setScanner(event.target.value)} onKeyDown={(event) => {
       if (event.key !== "Enter") return;
       event.preventDefault();
       const query = scanner.trim().toLowerCase();
@@ -33,11 +35,11 @@ export function StockCountForm({ items, brand }: { items: CountItem[]; brand: st
         setScanner("");
       } else setNotice(matches.length > 1 ? "Scan the individual fabric roll barcode." : "No matching item in this count.");
     }} /></label>
-    {notice && <p role="status">{notice}</p>}
-    <div className="stock-count-table"><table><thead><tr><th>Item</th><th>Expected</th><th>Counted</th></tr></thead>
+    {notice && <p role="status"><Text>{notice}</Text></p>}
+    <div className="stock-count-table"><table><thead><tr><th><Text>Item</Text></th><th><Text>Expected</Text></th><th><Text>Counted</Text></th></tr></thead>
       <tbody>{items.map((item) => <tr key={item.key}>
         <td>{item.description}<input type="hidden" name={`expected:${item.key}`} value={item.expected} /></td>
-        <td>{item.expected} {item.unit === "METER" ? "m" : "pcs"}</td>
+        <td>{item.expected} <Text>{item.unit === "METER" ? "Meters" : "Pieces"}</Text></td>
         <td><input ref={(element) => {
           if (element) inputs.current.set(item.key, element);
           else inputs.current.delete(item.key);

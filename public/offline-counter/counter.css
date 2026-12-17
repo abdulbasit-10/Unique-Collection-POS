@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f2f4ee; color: #192e23; font: 16px/1.45 system-ui, sans-serif; }
+header { background: #17382a; color: #fff; padding: 13px max(18px, calc((100vw - 900px)/2)); display: flex; justify-content: space-between; gap: 10px; }
+header a { color: inherit; }
+main { max-width: 930px; margin: auto; padding: 20px; }
+h1 { font: 600 clamp(2rem, 6vw, 3rem) Georgia, serif; margin: 0 0 12px; }
+section { background: #fff; padding: 15px; border: 1px solid #d4ded3; border-radius: 12px; margin-top: 14px; overflow-x: auto; }
+h2 { margin: 0 0 9px; font-size: 1.1rem; }
+form, .actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+label { display: grid; gap: 3px; }
+input, select, button { font: inherit; min-height: 40px; border-radius: 7px; }
+input, select { padding: 6px 9px; border: 1px solid #a9bcac; max-width: 100%; }
+button { padding: 6px 11px; border: 1px solid #28543e; color: #fff; background: #28543e; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+td, th { padding: 6px; border-bottom: 1px solid #d4ded3; }
+[hidden] { display: none !important; }
+#receipt p { margin: 6px 0; }
+@media print {
+  body { background: white; }
+  body :is(header, h1, #status, .actions, #queue, #checkout, #print, .local-returns), main > section:last-child { display: none; }
+  main, #receipt { margin: 0; padding: 0; border: 0; }
+  #receipt { width: min(78mm, 100%); }
+}

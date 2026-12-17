@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en-PK">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Offline counter · Unique Collection</title>
+  <link rel="stylesheet" href="./counter.css">
+  <script type="module" src="./counter.js"></script>
+</head>
+<body>
+  <header><a href="/">Unique Collection POS</a><span id="connection"></span><button id="language" type="button" lang="ur">اردو</button></header>
+  <main>
+    <h1>Offline checkout</h1>
+    <p id="status" role="status">Opening local sale storage…</p>
+    <div class="actions"><button id="prepare" disabled>Prepare counter</button><button id="sync" disabled>Sync receipts</button><button id="lock" disabled>Lock counter</button></div>
+    <p id="queue"></p>
+    <section id="checkout" hidden>
+      <h2>Build a bill</h2>
+      <form id="lookup"><label>Barcode or SKU<input id="search" list="catalogue" autocomplete="off" required></label><datalist id="catalogue"></datalist><button>Find item</button></form>
+      <form id="add" hidden><label id="item-name" for="quantity"></label><input id="quantity" type="number" required><button>Add to bill</button></form>
+      <table><thead><tr><th>Item</th><th>Quantity</th><th>Amount</th><th></th></tr></thead><tbody id="cart"></tbody></table>
+      <div class="actions"><button id="hold" disabled>Hold bill</button><button id="recall" disabled>Recall held bill</button></div>
+      <form id="payment"><label>Payment method<select id="tender"></select></label><label id="cash-label">Cash received (PKR)<input id="cash" inputmode="decimal" required></label><label id="reference-label" hidden>Payment reference<input id="reference" maxlength="100" autocomplete="off"></label><strong id="total"></strong><button id="save" disabled>Save offline sale</button></form>
+    </section>
+    <section id="receipt" hidden><h2 id="receipt-title">Offline receipt</h2><div id="receipt-body"></div><button id="print">Print receipt</button></section>
+    <section class="local-returns"><h2>Offline returns</h2>
+      <form id="return-draft" hidden>
+        <label>Receipt number<input id="return-receipt" maxlength="96" required></label><button id="find-return" type="button">Find cached receipt</button>
+        <div id="return-lines"></div>
+        <label>Reason<input id="return-note" maxlength="300" required></label><button id="save-return" hidden>Accept return</button>
+      </form>
+      <ul id="return-history"></ul>
+    </section>
+    <section><h2>Local receipts</h2><ul id="history"></ul></section>
+  </main>
+</body>
+</html>

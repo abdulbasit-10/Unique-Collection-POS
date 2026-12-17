@@ -1,8 +1,11 @@
 "use client";
 
+import { Text, useTranslation } from "../presentation/language";
+
 export function CsvButton({ filename, headings, rows }: { filename: string; headings: string[]; rows: (string | number)[][] }) {
+  const t = useTranslation();
   function download() {
-    const csv = [headings, ...rows].map((row) => row.map((value) => {
+    const csv = [headings.map(t), ...rows].map((row) => row.map((value) => {
       let cell = String(value);
       if (typeof value === "string" && /^[\s\uFEFF]*[=+\-@\t\r\n]/.test(cell)) cell = "'" + cell;
       return '"' + cell.replaceAll('"', '""') + '"';
@@ -14,5 +17,5 @@ export function CsvButton({ filename, headings, rows }: { filename: string; head
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
   }
-  return <button className="secondary no-print" onClick={download}>Export CSV</button>;
+  return <button className="secondary no-print" onClick={download}><Text>Export CSV</Text></button>;
 }

@@ -5,6 +5,7 @@ export type Product = {
   rollId: string | null;
   brand: string;
   name: string;
+  imageUrl?: string;
   detail: string;
   category: string;
   unit: Unit;

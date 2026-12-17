@@ -1,18 +1,19 @@
 "use server";
 
+import { may } from "../access/permissions";
 import { revalidatePath } from "next/cache";
 import { database } from "../../prisma/client";
 import { Prisma } from "../../prisma/generated/client";
 import { staffSession } from "../access/session";
-import { addVariant, convertRemnant, countStock, createArticle, editCategory, returnPurchase, field, InventoryError, receiveStock } from "./inventory";
+import { addVariant, convertRemnant, countStock, createArticle, editCategory, returnPurchase, field, InventoryError, receiveStock, updateArticleImages } from "./inventory";
 
 export type ActionState = { message: string; ok: boolean };
-const tasks = ["category", "brand", "collection", "article", "receive", "count", "tender", "category edit", "variant", "purchase return", "remnant"] as const;
+const tasks = ["category", "brand", "collection", "article", "article images", "receive", "count", "tender", "category edit", "variant", "purchase return", "remnant"] as const;
 type Task = typeof tasks[number];
 
 export async function updateInventory(task: Task, _: ActionState, data: FormData): Promise<ActionState> {
   const session = await staffSession();
-  if (!session || session.staff.role === "CASHIER" || !tasks.includes(task)) {
+  if (!session || !may(session.staff.role, "inventory") || !tasks.includes(task)) {
     return { ok: false, message: "Inventory access requires an owner or manager." };
   }
   if (session.staff.role !== "OWNER" && !(["receive", "purchase return", "count", "remnant"] as Task[]).includes(task)) {
@@ -25,6 +26,7 @@ export async function updateInventory(task: Task, _: ActionState, data: FormData
       case "variant": await addVariant(manager, data); break;
       case "purchase return": await returnPurchase(manager, data); break;
       case "article": await createArticle(manager, data); break;
+      case "article images": await updateArticleImages(manager, data); break;
       case "receive": await receiveStock(manager, data); break;
       case "remnant": await convertRemnant(manager, data); break;
       case "count": await countStock(manager, data); break;

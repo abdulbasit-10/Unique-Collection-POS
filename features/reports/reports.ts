@@ -1,4 +1,5 @@
 import { database } from "../../prisma/client";
+import { STORE_CREDIT_TENDER } from "../payments/tender";
 
 type SalesEntry = { group: string; revenue: bigint; cost: bigint; discount: bigint; refund: bigint; quantity: number };
 type Group = "brand" | "category" | "article";
@@ -6,7 +7,7 @@ type Group = "brand" | "category" | "article";
 /** Returns location-scoped sales, returns, tender totals and stock for an inclusive Karachi date range. */
 export async function reportData(locationId: string, startAt: Date, endAt: Date, group: Group) {
   const date = { gte: startAt, lt: endAt };
-  const [sold, returned, payments, refunds, variants, stock, shift] = await database.$transaction([
+  const [sold, returned, payments, refunds, noReceiptCredits, variants, stock, shift, attributed, staff] = await database.$transaction([
     database.saleLine.findMany({
       where: { sale: { locationId, createdAt: date } },
       include: { variant: { include: { article: { include: { brand: true, category: true } } } } },
@@ -17,6 +18,7 @@ export async function reportData(locationId: string, startAt: Date, endAt: Date,
     }),
     database.payment.findMany({ where: { sale: { locationId, createdAt: date } }, include: { tender: true } }),
     database.saleRefund.findMany({ where: { saleReturn: { locationId, createdAt: date } }, include: { tender: true } }),
+    database.unreceiptedReturn.aggregate({ where: { locationId, createdAt: date }, _sum: { amountPaisa: true } }),
     database.variant.findMany({ where: { active: true }, include: { article: { include: { brand: true, category: true, collection: true } } } }),
     database.stockMovement.groupBy({
       by: ["variantId"], orderBy: { variantId: "asc" }, where: { locationId, condition: "SELLABLE" }, _sum: { quantity: true },
@@ -24,6 +26,9 @@ export async function reportData(locationId: string, startAt: Date, endAt: Date,
     database.counterShift.aggregate({
       where: { locationId, closedAt: date }, _sum: { countedPaisa: true, expectedPaisa: true },
     }),
+    database.sale.groupBy({ by: ["salespersonId"], where: { locationId, createdAt: date, salespersonId: { not: null } },
+      _count: { _all: true }, _sum: { totalPaisa: true }, orderBy: { salespersonId: "asc" } }),
+    database.staffAccount.findMany({ select: { id: true, displayName: true } }),
   ], { isolationLevel: "RepeatableRead" });
 
   const sales = new Map<string, SalesEntry>();
@@ -58,6 +63,11 @@ export async function reportData(locationId: string, startAt: Date, endAt: Date,
     else row.paid += payment.amountPaisa;
     tenderTotals.set(payment.tender.name, row);
   }
+  if (noReceiptCredits._sum.amountPaisa) {
+    const row = tenderTotals.get(STORE_CREDIT_TENDER) ?? { paid: 0n, refund: 0n };
+    row.refund += noReceiptCredits._sum.amountPaisa;
+    tenderTotals.set(STORE_CREDIT_TENDER, row);
+  }
   const quantities = new Map(stock.map((row) => [row.variantId, row._sum?.quantity?.mul(100).toNumber() ?? 0]));
   const balances = variants.map((variant) => {
     const quantity = quantities.get(variant.id) ?? 0;
@@ -71,9 +81,13 @@ export async function reportData(locationId: string, startAt: Date, endAt: Date,
   });
   const articleStock = new Map<string, number>();
   for (const row of balances) articleStock.set(row.articleId, (articleStock.get(row.articleId) ?? 0) + row.quantity);
+  const staffNames = new Map(staff.map(({ id, displayName }) => [id, displayName]));
   return {
     sales: [...sales.values()], tenders: [...tenderTotals.entries()],
     balances: balances.map((row) => ({ ...row, low: (articleStock.get(row.articleId) ?? 0) <= row.reorder })),
     cashVariance: (shift._sum.countedPaisa ?? 0n) - (shift._sum.expectedPaisa ?? 0n),
+    salespeople: attributed.map((row) => ({ name: staffNames.get(row.salespersonId ?? "") ?? "Former staff",
+      receipts: typeof row._count === "object" ? row._count._all ?? 0 : 0,
+      collectedPaisa: row._sum?.totalPaisa ?? 0n })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

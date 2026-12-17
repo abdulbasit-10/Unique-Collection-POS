@@ -5,7 +5,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { database } from "../../prisma/client";
 import { digest, hashPassword, verifyPassword } from "./password";
-import { cookieSettings, deviceCookie, registeredBrowser, sessionCookie, staffSession } from "./session";
+import { cookieSettings, deviceCookie, registeredBrowser, renewStaffSession, sessionCookie, staffSession } from "./session";
+import { idleDeadline } from "./idle-policy";
+import { languageCookie, personalLanguageCookie, readLanguage } from "../presentation/messages";
 
 const sessionLength = 8 * 60 * 60;
 const attempts = new Map<string, { count: number; until: number }>();
@@ -60,12 +62,15 @@ export async function signIn(_: string, data: FormData) {
 
     if (previous) await tx.staffSession.deleteMany({ where: { id: digest(previous) } });
     await tx.staffSession.create({
-      data: { id: digest(token), counterId, staffId: staff.id, expiresAt: new Date(now + sessionLength * 1000) },
+      data: { id: digest(token), counterId, staffId: staff.id, expiresAt: idleDeadline() },
     });
     return true;
   });
   if (!signedIn) return "Set up a single store before approving a browser.";
   store.set(sessionCookie, token, { ...cookieSettings, maxAge: sessionLength });
+  const language = readLanguage(store.get(personalLanguageCookie(staff.id))?.value ?? store.get(languageCookie)?.value);
+  store.set(languageCookie, language, { ...cookieSettings, maxAge: 31_536_000 });
+  store.set(personalLanguageCookie(staff.id), language, { ...cookieSettings, maxAge: 31_536_000 });
   store.set(deviceCookie, counterToken, { ...cookieSettings, maxAge: 60 * 60 * 24 * 180 });
   redirect("/");
 }
@@ -76,6 +81,11 @@ export async function signOut() {
   if (token) await database.staffSession.deleteMany({ where: { id: digest(token) } });
   store.delete(sessionCookie);
   redirect("/sign-in");
+}
+
+export async function refreshActiveSession() {
+  const store = await cookies();
+  return renewStaffSession(store.get(sessionCookie)?.value, store.get(deviceCookie)?.value);
 }
 
 
@@ -104,10 +114,11 @@ export async function switchCashier(_: string, data: FormData) {
     await tx.staffSession.delete({ where: { id: digest(previous) } });
     await tx.staffSession.create({ data: {
       id: digest(token), staffId: next.id, counterId: current.counter.id,
-      expiresAt: new Date(now + sessionLength * 1000),
+      expiresAt: idleDeadline(),
     } });
   });
   attempts.delete(key);
   store.set(sessionCookie, token, { ...cookieSettings, maxAge: sessionLength });
+  store.set(languageCookie, readLanguage(store.get(personalLanguageCookie(next.id))?.value), { ...cookieSettings, maxAge: 31_536_000 });
   redirect("/");
 }

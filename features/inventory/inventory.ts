@@ -28,6 +28,27 @@ async function audit(tx: Prisma.TransactionClient, manager: Manager, action: str
   await tx.auditEntry.create({ data: { ...manager, action, subject, detail } });
 }
 
+function articleImages(data: FormData) {
+  if (!data.has("image URLs")) return [];
+  const urls = [...new Set(field(data, "image URLs", 8000, true).split(/\r?\n/).map((url) => url.trim()).filter(Boolean))];
+  if (urls.length > 8 || urls.some((url) => {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol !== "https:" || Boolean(parsed.username || parsed.password) || url.length > 1000;
+    } catch { return true; }
+  })) throw new InventoryError("Enter up to eight HTTPS image links, one per line.");
+  return urls;
+}
+
+export async function updateArticleImages(manager: Manager, data: FormData) {
+  const id = field(data, "article");
+  const imageUrls = articleImages(data);
+  await database.$transaction(async (tx) => {
+    await tx.article.update({ where: { id }, data: { imageUrls } });
+    await audit(tx, manager, "ARTICLE_IMAGES_CHANGED", id, { imageCount: imageUrls.length });
+  });
+}
+
 /** Creates an article, its initial variant and its optional manufacturer barcode. */
 export async function createArticle(manager: Manager, data: FormData) {
   const sku = code(field(data, "SKU", 80));
@@ -56,6 +77,7 @@ export async function createArticle(manager: Manager, data: FormData) {
       collectionId: field(data, "collection", 100, true) || null,
       designNumber: field(data, "design number"),
       name: field(data, "name"),
+      imageUrls: articleImages(data),
       retailPricePaisa: BigInt(decimal(field(data, "retail price")).mul(100).toFixed(0)),
       costPricePaisa: BigInt(decimal(field(data, "cost price")).mul(100).toFixed(0)),
       reorderLevel: decimal(field(data, "reorder level")),

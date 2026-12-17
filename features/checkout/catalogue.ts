@@ -35,6 +35,7 @@ export async function loadCatalogue(locationId?: string) {
     const base = {
       brand: article.brand?.name ?? "",
       name: article.name,
+      ...(article.imageUrls[0] && { imageUrl: article.imageUrls[0] }),
       category: article.category.name,
       designNumber: article.designNumber,
       unit,

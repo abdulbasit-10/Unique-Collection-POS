@@ -1,5 +1,6 @@
 "use server";
 
+import { may } from "../access/permissions";
 import { revalidatePath } from "next/cache";
 import { Prisma } from "../../prisma/generated/client";
 import { staffSession } from "../access/session";
@@ -9,7 +10,7 @@ import { postCount, submitCount } from "./stock-counts";
 
 export async function saveCount(operation: "submit" | "post", _: ActionState, data: FormData): Promise<ActionState> {
   const session = await staffSession();
-  if (!session || session.staff.role === "CASHIER") return { ok: false, message: "Inventory requires a manager or owner." };
+  if (!session || !may(session.staff.role, "inventory")) return { ok: false, message: "Inventory requires a manager or owner." };
   if (operation !== "submit" && operation !== "post") return { ok: false, message: "Unknown stock-count action." };
   if (operation === "post" && session.staff.role !== "OWNER") return { ok: false, message: "Only the owner can post stock counts." };
   const manager = { actorId: session.staff.id, locationId: session.counter.locationId };
