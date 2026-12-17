@@ -1,5 +1,8 @@
+import type { PromotionTarget } from "./promotions";
+
 export type Unit = "PIECE" | "METER";
 export type Product = {
+  promotionTarget?: PromotionTarget;
   sku: string;
   variantId: string;
   rollId: string | null;

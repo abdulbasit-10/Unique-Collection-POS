@@ -95,7 +95,8 @@ export async function createArticle(manager: Manager, data: FormData) {
 
 /** Posts a goods receipt and its movements atomically. Each row is SKU, quantity, PKR cost and optional roll reference/barcode. */
 export async function receiveStock(manager: Manager, data: FormData) {
-  const supplierName = field(data, "supplier");
+  const orderId = data.has("purchase order") ? field(data, "purchase order", 100, true) : "";
+  const supplierName = field(data, "supplier", 100, Boolean(orderId));
   const reference = field(data, "invoice reference");
   const invoice = field(data, "invoice date", 10);
   const invoiceDate = new Date(invoice + "T00:00:00Z");
@@ -106,11 +107,13 @@ export async function receiveStock(manager: Manager, data: FormData) {
   if (rows.length > 50 || rows.some((row) => row.length < 3 || row.length > 5)) throw new InventoryError("Enter up to 50 valid stock rows.");
 
   await database.$transaction(async (tx) => {
-    const supplier = await tx.supplier.upsert({
+    const order = orderId ? await tx.purchaseOrder.findFirst({ where: { id: orderId, locationId: manager.locationId }, include: { lines: true } }) : null;
+    if (orderId && !order) throw new InventoryError("Purchase order is unavailable.");
+    const supplierId = order?.supplierId ?? (await tx.supplier.upsert({
       where: { name: supplierName }, create: { name: supplierName }, update: {},
-    });
+    })).id;
     const purchase = await tx.purchase.create({ data: {
-      locationId: manager.locationId, supplierId: supplier.id, reference, invoiceDate, recordedBy: manager.actorId,
+      locationId: manager.locationId, supplierId, purchaseOrderId: order?.id, reference, invoiceDate, recordedBy: manager.actorId,
     } });
     for (const [sku, rawQuantity, rawCost, rollReference, manufacturer] of rows) {
       const quantity = decimal(rawQuantity, false);
@@ -119,6 +122,11 @@ export async function receiveStock(manager: Manager, data: FormData) {
         where: { sku, active: true }, include: { article: { include: { category: true } } },
       });
       if (!variant) throw new InventoryError(`Unknown SKU ${sku}.`);
+      if (order) {
+        const permitted = order.lines.find(({ variantId }) => variantId === variant.id);
+        const posted = await tx.purchaseLine.aggregate({ where: { variantId: variant.id, purchase: { purchaseOrderId: order.id } }, _sum: { quantity: true } });
+        if (!permitted || quantity.add(posted._sum.quantity ?? 0).gt(permitted.quantity)) throw new InventoryError(`Receipt exceeds the purchase order for ${sku}.`);
+      }
       const fabric = variant.article.category.unit === "METER";
       if (fabric ? !rollReference : Boolean(rollReference || manufacturer) || !quantity.isInteger()) {
         throw new InventoryError(`Check quantity and roll details for ${sku}.`);
@@ -142,7 +150,7 @@ export async function receiveStock(manager: Manager, data: FormData) {
       } });
     }
     await audit(tx, manager, "PURCHASE_POSTED", purchase.id, { reference, items: rows.length });
-  });
+  }, { isolationLevel: "Serializable" });
 }
 
 /** Reconciles one counted variant/roll against its current sellable ledger balance. */

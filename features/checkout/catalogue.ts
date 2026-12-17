@@ -10,7 +10,7 @@ export async function loadCatalogue(locationId?: string) {
     database.variant.findMany({
       where: { active: true },
       include: {
-        article: { include: { category: true, brand: true } },
+        article: { include: { category: true, brand: true, collection: true } },
         barcodes: true,
         rolls: { where: { locationId: location.id } },
       },
@@ -38,6 +38,7 @@ export async function loadCatalogue(locationId?: string) {
       ...(article.imageUrls[0] && { imageUrl: article.imageUrls[0] }),
       category: article.category.name,
       designNumber: article.designNumber,
+      promotionTarget: { category: article.categoryId, article: article.id, brand: article.brandId ?? undefined, collection: article.collectionId ?? undefined, season: article.collection?.season },
       unit,
       pricePaisa: Number(article.retailPricePaisa),
       taxBasisPoints: article.taxBasisPoints,

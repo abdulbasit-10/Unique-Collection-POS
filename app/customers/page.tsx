@@ -5,9 +5,10 @@ import { randomUUID } from "node:crypto";
 import { staffSession } from "../../features/access/session";
 import { customerPhoneKey } from "../../features/checkout/customer-phone";
 import { money } from "../../features/checkout/model";
-import { changeCustomerCredit, findCustomer, updateCustomer } from "../../features/customers/actions";
+import { changeCustomerCredit, findCustomer, updateCustomer, updateReminderTemplate } from "../../features/customers/actions";
 import { customerOverview } from "../../features/customers/customers";
 import { creditOverview } from "../../features/customers/credit";
+import { defaultReminderTemplate, reminderTemplateMax, whatsappNumber } from "../../features/customers/whatsapp";
 import { isCustomerCredit, isStoreCredit } from "../../features/payments/tender";
 import { InventoryForm } from "../../features/inventory/form";
 import { CounterDetail } from "../../features/presentation/counter-detail";
@@ -16,12 +17,13 @@ import { database } from "../../prisma/client";
 
 const date = new Intl.DateTimeFormat("en-PK", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Karachi" });
 
-export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ customer?: string; lookup?: string }> }) {
+export default async function CustomersPage({ searchParams }: { searchParams: Promise<{ customer?: string; lookup?: string; reminder?: string }> }) {
   const session = await staffSession();
   if (!session) redirect("/sign-in");
   if (session.staff.role === "CASHIER") redirect("/");
   const locationId = session.counter.locationId;
-  const { customer, lookup } = await searchParams;
+  const { customer, lookup, reminder } = await searchParams;
+  const reminderSettings = session.staff.role === "OWNER" ? await database.location.findUnique({ where: { id: locationId }, select: { udhaarReminderTemplate: true } }) : null;
   const selected = typeof customer === "string" && /^[0-9a-f-]{36}$/i.test(customer) ?
     await database.customer.findFirst({ where: { id: customer, locationId }, select: { phone: true } }) : null;
   const previousLookup = lookup === "1" ? (await cookies()).get(`uc_customer_lookup_${session.staff.id}_${session.counter.id}`)?.value : undefined;
@@ -35,6 +37,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const directory = profile ? [] : await database.customer.findMany({ where: { locationId }, orderBy: [{ name: "asc" }, { id: "asc" }], take: 50 });
 
   return <CounterDetail session={session} section="/customers" description="Find customers by phone and review their purchases.">
+    {reminder === "unavailable" && <p role="status"><Text>Reminder unavailable. Check the customer's phone and outstanding balance.</Text></p>}
     <InventoryForm title="Find customer" submit="Find customer" action={findCustomer}>
       <label><Text>Customer phone</Text><input name="phone" dir="ltr" type="tel" maxLength={24} required /></label>
     </InventoryForm>
@@ -42,6 +45,9 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       <section className="operations-card"><h2><Text>Udhaar account</Text></h2>
         <p><Text>Outstanding balance</Text> {money(Number(credit.outstanding))}</p>
         <p><Text>Credit limit</Text> {money(Number(customerRecord.creditLimitPaisa))}</p>
+        {credit.outstanding > 0n && whatsappNumber(customerRecord.phone) &&
+          <a className="secondary no-print" href={`/customers/udhaar-reminder?customer=${encodeURIComponent(customerRecord.id)}`} target="_blank" rel="noopener noreferrer"><Text>Open udhaar reminder in WhatsApp</Text></a>}
+        {credit.outstanding > 0n && !whatsappNumber(customerRecord.phone) && <p><Text>A valid international phone is required for WhatsApp.</Text></p>}
       </section>
       <InventoryForm title="Customer credit limit" submit="Save credit limit" action={changeCustomerCredit.bind(null, "limit")}>
         <input type="hidden" name="customer" value={customerRecord.id} />
@@ -80,5 +86,11 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
       {directory.map((entry) => <p key={entry.id}><Link href={`/customers?customer=${encodeURIComponent(entry.id)}`}>{entry.name}</Link>{entry.city && <> · {entry.city}</>}</p>)}
       {!directory.length && <p><Text>No customer profiles yet.</Text></p>}
     </section>}
+    {reminderSettings && <details className="operations-card no-print"><summary><Text>WhatsApp reminder settings</Text></summary>
+      <InventoryForm title="Udhaar reminder template" submit="Save reminder template" action={updateReminderTemplate}>
+        <label><Text>Reminder message</Text><textarea name="template" rows={4} maxLength={reminderTemplateMax} required defaultValue={reminderSettings.udhaarReminderTemplate ?? defaultReminderTemplate} /></label>
+        <p><Text>Use placeholders for customer, store and balance. Balance is required.</Text> <bdi>{"{customer} {store} {balance}"}</bdi></p>
+      </InventoryForm>
+    </details>}
   </CounterDetail>;
 }

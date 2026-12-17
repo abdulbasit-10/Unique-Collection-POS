@@ -8,6 +8,7 @@ import { database } from "../prisma/client";
 import { CounterLinks } from "../features/presentation/counter-detail";
 import { printSettings } from "../features/printing/settings";
 import { Text } from "../features/presentation/language";
+import { promotionRules } from "../features/inventory/promotion-rules";
 import { printAgentConfig } from "../features/printing/agent-config";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
   const [counter, session] = await Promise.all([localCounter(), staffSession()]);
   if (!counter) redirect("/sign-in");
   const { exchange, withoutReceipt } = await searchParams;
-  const [{ products, location }, tenders, openShift, printing, salespeople] = await Promise.all([
+  const [{ products, location }, tenders, openShift, printing, salespeople, promotions] = await Promise.all([
     loadCatalogue(counter.locationId),
     database.tender.findMany({
       where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" },
@@ -24,6 +25,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     database.counterShift.findFirst({ where: { ...counter, closedAt: null }, select: { id: true } }),
     session ? printSettings(session.counter.id) : null,
     session ? database.staffAccount.findMany({ where: { active: true }, select: { id: true, displayName: true }, orderBy: { displayName: "asc" } }) : [],
+    promotionRules(counter.locationId),
   ]);
   const voucher = session && exchange && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(exchange)
     ? await database.storeCreditVoucher.findFirst({
@@ -35,6 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       select: { code: true, remainingPaisa: true },
     }) : null;
   return <Checkout
+    promotions={promotions}
     printAgent={session ? printAgentConfig() : null}
     salespeople={salespeople}
     autoPrint={printing?.receipt.autoPrint}

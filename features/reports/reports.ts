@@ -16,7 +16,8 @@ export async function reportData(locationId: string, startAt: Date, endAt: Date,
       where: { saleReturn: { locationId, createdAt: date } },
       include: { saleLine: { include: { variant: { include: { article: { include: { brand: true, category: true } } } } } } },
     }),
-    database.payment.findMany({ where: { sale: { locationId, createdAt: date } }, include: { tender: true } }),
+    database.payment.findMany({ where: { sale: { locationId, createdAt: date } }, include: { tender: true,
+      sale: { select: { cashierId: true, salespersonId: true } } } }),
     database.saleRefund.findMany({ where: { saleReturn: { locationId, createdAt: date } }, include: { tender: true } }),
     database.unreceiptedReturn.aggregate({ where: { locationId, createdAt: date }, _sum: { amountPaisa: true } }),
     database.variant.findMany({ where: { active: true }, include: { article: { include: { brand: true, category: true, collection: true } } } }),
@@ -82,10 +83,21 @@ export async function reportData(locationId: string, startAt: Date, endAt: Date,
   const articleStock = new Map<string, number>();
   for (const row of balances) articleStock.set(row.articleId, (articleStock.get(row.articleId) ?? 0) + row.quantity);
   const staffNames = new Map(staff.map(({ id, displayName }) => [id, displayName]));
+  const staffTenders = new Map<string, { staff: string; tender: string; receipts: Set<string>; amount: bigint }>();
+  for (const payment of payments) {
+    const staffId = payment.sale.salespersonId ?? payment.sale.cashierId;
+    const key = `${staffId}/${payment.tenderId}`;
+    const row = staffTenders.get(key) ?? { staff: staffNames.get(staffId) ?? "Former staff", tender: payment.tender.name, receipts: new Set(), amount: 0n };
+    row.receipts.add(payment.saleId);
+    row.amount += payment.amountPaisa;
+    staffTenders.set(key, row);
+  }
   return {
     sales: [...sales.values()], tenders: [...tenderTotals.entries()],
     balances: balances.map((row) => ({ ...row, low: (articleStock.get(row.articleId) ?? 0) <= row.reorder })),
     cashVariance: (shift._sum.countedPaisa ?? 0n) - (shift._sum.expectedPaisa ?? 0n),
+    staffTenders: [...staffTenders.values()].map((row) => ({ ...row, receipts: row.receipts.size }))
+      .sort((a, b) => a.staff.localeCompare(b.staff) || a.tender.localeCompare(b.tender)),
     salespeople: attributed.map((row) => ({ name: staffNames.get(row.salespersonId ?? "") ?? "Former staff",
       receipts: typeof row._count === "object" ? row._count._all ?? 0 : 0,
       collectedPaisa: row._sum?.totalPaisa ?? 0n })).sort((a, b) => a.name.localeCompare(b.name)),

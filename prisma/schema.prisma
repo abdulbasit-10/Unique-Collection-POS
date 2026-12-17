@@ -30,6 +30,9 @@ enum StockCondition {
 model Location {
   id        String          @id @default(uuid())
   name      String
+  udhaarReminderTemplate String?
+  websiteStockEnabled Boolean @default(false)
+  websiteStockBufferHundredths Int @default(100)
   rolls     FabricRoll[]
   shifts    CounterShift[]
   counters  RegisteredCounter[]
@@ -37,6 +40,25 @@ model Location {
   movements StockMovement[]
   sales     Sale[]
   customers Customer[]
+  purchaseOrders PurchaseOrder[]
+  supplierPayments SupplierPayment[]
+  promotions Promotion[]
+}
+
+model Promotion {
+  id String @id @default(uuid())
+  locationId String
+  name String
+  scope String
+  target String
+  kind String
+  value BigInt
+  startsAt DateTime
+  endsAt DateTime
+  active Boolean @default(true)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@index([locationId, active, startsAt, endsAt])
 }
 
 model Customer {
@@ -212,6 +234,7 @@ model SaleLine {
   taxBasisPoints    Int @default(0)
   pctCode           String?
   discountPaisa     BigInt
+  promotionPaisa    BigInt @default(0)
   taxPaisa          BigInt
   sale              Sale           @relation(fields: [saleId], references: [id])
   variant           Variant        @relation(fields: [variantId], references: [id])
@@ -313,20 +336,63 @@ model Supplier {
   id        String    @id @default(uuid())
   name      String    @unique
   purchases Purchase[]
+  purchaseOrders PurchaseOrder[]
+  payments SupplierPayment[]
+}
+
+model PurchaseOrder {
+  id         String @id @default(uuid())
+  locationId String
+  supplierId String
+  reference  String
+  createdAt  DateTime @default(now())
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines PurchaseOrderLine[]
+  receipts Purchase[]
+
+  @@unique([locationId, supplierId, reference])
+}
+
+model PurchaseOrderLine {
+  orderId String
+  variantId String
+  sku String
+  quantity Decimal @db.Decimal(10, 2)
+  order PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([orderId, variantId])
+}
+
+model SupplierPayment {
+  id String @id @db.Uuid
+  locationId String
+  supplierId String
+  actorId String
+  amountPaisa BigInt
+  reference String
+  createdAt DateTime @default(now())
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@index([locationId, supplierId, createdAt])
 }
 
 model Purchase {
   id          String         @id @default(uuid())
   locationId  String
   supplierId  String
+  purchaseOrderId String?
   reference   String
   invoiceDate DateTime? @db.Date
   recordedBy  String
   createdAt   DateTime       @default(now())
   supplier    Supplier       @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
   lines       PurchaseLine[]
 
   @@unique([locationId, supplierId, reference])
+  @@index([purchaseOrderId])
 }
 
 model PurchaseLine {

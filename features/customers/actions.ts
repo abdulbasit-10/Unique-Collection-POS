@@ -8,6 +8,18 @@ import type { ActionState } from "../inventory/actions";
 import { InventoryError } from "../inventory/inventory";
 import { saveCustomer } from "./customers";
 import { collectCreditPayment, CreditError, setCreditLimit } from "./credit";
+import { revalidatePath } from "next/cache";
+import { saveReminderTemplate } from "./reminders";
+
+export async function updateReminderTemplate(_: ActionState, data: FormData): Promise<ActionState> {
+  const session = await staffSession();
+  if (session?.staff.role !== "OWNER") return { ok: false, message: "Only the owner can edit the reminder template." };
+  const value = data.get("template");
+  const valid = typeof value === "string" && await saveReminderTemplate(session.counter.locationId, session.staff.id, value.trim());
+  if (!valid) return { ok: false, message: "Use up to 400 characters and include {balance}. Only {customer}, {store} and {balance} are supported." };
+  revalidatePath("/customers");
+  return { ok: true, message: "Reminder template saved." };
+}
 
 export async function changeCustomerCredit(operation: "limit" | "payment", _: ActionState, data: FormData): Promise<ActionState> {
   const session = await staffSession();

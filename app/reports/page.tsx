@@ -5,7 +5,7 @@ import { CounterDetail } from "../../features/presentation/counter-detail";
 import { redirect } from "next/navigation";
 import { staffSession } from "../../features/access/session";
 import { reportData } from "../../features/reports/reports";
-import { CsvButton } from "../../features/reports/csv-button";
+import { ReportTable } from "../../features/reports/report-table";
 import { PrintButton } from "../../features/printing/print";
 
 function day(value: string | undefined, fallback: string) {
@@ -17,13 +17,6 @@ const amount = (paisa: bigint) => {
   const value = paisa < 0n ? -paisa : paisa;
   return `${paisa < 0n ? "-" : ""}${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
 };
-function ReportTable({ title, fields, rows }: { title: string; fields: string[]; rows: (string | number)[][] }) {
-  return <section className="operations-card"><h2><Text>{title}</Text></h2><CsvButton filename={`${title}.csv`} headings={fields} rows={rows} />
-    <table><thead><tr>{fields.map((heading) => <th key={heading}><Text>{heading}</Text></th>)}</tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>
-    </table>{!rows.length && <p><Text>No records for this selection.</Text></p>}
-  </section>;
-}
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ start?: string; end?: string; group?: string; stockBrand?: string; stockCategory?: string; stockCollection?: string; low?: string }> }) {
   const session = await staffSession();
@@ -49,6 +42,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   return <CounterDetail session={session} section="/reports" description="Review sales, tender totals and stock for the selected period.">
     <div className="no-print operations-card detail-filter">
       {owner && <Link className="secondary" href="/reports/fiscal"><Text>Fiscal queue</Text></Link>}
+      <Link className="secondary" href="/reports/performance"><Text>Stock and credit reports</Text></Link>
       <form className="operations-form">
         <label><Text>From</Text><input type="date" name="start" defaultValue={start} required /></label>
         <label><Text>Through</Text><input type="date" name="end" defaultValue={end} required /></label>
@@ -64,6 +58,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         rows={report.tenders.map(([name, row]) => [name, amount(row.paid), amount(row.refund), amount(row.paid - row.refund)])} />
       <ReportTable title="Sales by salesperson" fields={["Salesperson", "Receipts", "Collected before refunds"]}
         rows={report.salespeople.map((row) => [row.name, row.receipts, amount(row.collectedPaisa)])} />
+      <ReportTable title="Sales by staff and tender" fields={["Staff member", "Tender", "Receipts", "Applied to sales"]}
+        rows={report.staffTenders.map((row) => [row.staff, row.tender, row.receipts, amount(row.amount)])} />
       <p><Text>Closed shift cash variance</Text> {amount(report.cashVariance)}</p>
       <section className="operations-card no-print"><h2><Text>Stock filters</Text></h2>
         <form className="operations-form" action="#stock-report">

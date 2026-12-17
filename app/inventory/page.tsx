@@ -11,11 +11,15 @@ import { ReceivingGrid } from "../../features/inventory/receiving-grid";
 import { loadCatalogue } from "../../features/checkout/catalogue";
 import { quantityLabel } from "../../features/checkout/model";
 
-export default async function InventoryPage() {
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
   const session = await staffSession();
   if (!session) redirect("/sign-in");
   if (!may(session.staff.role, "inventory")) redirect("/");
   const owner = session.staff.role === "OWNER";
+  const { order } = await searchParams;
+  const receivingOrder = typeof order === "string" && order.length <= 100 ? await database.purchaseOrder.findFirst({
+    where: { id: order, locationId: session.counter.locationId }, include: { supplier: true, lines: { select: { sku: true } } },
+  }) : null;
   const [categories, brands, collections, catalogue, purchases, articles, receivingVariants] = await Promise.all([
     database.category.findMany({ orderBy: { name: "asc" } }),
     database.brand.findMany({ orderBy: { name: "asc" } }),
@@ -31,6 +35,10 @@ export default async function InventoryPage() {
   ]);
   return <CounterDetail session={session} section="/inventory" description="Manage products, receive supplier stock and reconcile quantities.">
     <nav className="detail-actions no-print" aria-label="Inventory shortcuts"><a className="secondary" href="#stock-on-hand"><Text>Stock on hand</Text></a><a className="secondary" href="#receive-stock"><Text>Receive stock</Text></a><Link className="secondary" href="/inventory/labels"><Text>Barcode labels</Text></Link><Link className="secondary" href="/inventory/counts"><Text>Stock counts</Text></Link><Link className="secondary" href="/inventory/reconciliation"><Text>Offline reconciliation</Text></Link></nav>
+    <div className="detail-actions"><Link className="secondary" href="/inventory/procurement"><Text>Purchase orders and suppliers</Text></Link>
+      {owner && <><Link className="secondary" href="/inventory/promotions"><Text>Promotions</Text></Link>
+        <Link className="secondary" href="/inventory/website-stock"><Text>Website stock buffer</Text></Link></>}
+    </div>
     <div className="operations-grid">
       {owner && <>
         <InventoryForm action={updateInventory.bind(null, "category")} title="Category" submit="Create category">
@@ -84,10 +92,13 @@ export default async function InventoryPage() {
         </InventoryForm>
       </>}
       <InventoryForm action={updateInventory.bind(null, "receive")} title="Receive stock" submit="Post goods receipt" id="receive-stock">
-        <label><Text>Supplier</Text><input name="supplier" required /></label>
+        <input type="hidden" name="purchase order" value={receivingOrder?.id ?? ""} />
+        {receivingOrder && <p>{receivingOrder.reference} · {receivingOrder.supplier.name}</p>}
+        <label><Text>Supplier</Text><input name="supplier" required defaultValue={receivingOrder?.supplier.name} readOnly={Boolean(receivingOrder)} /></label>
         <label><Text>Invoice reference</Text><input name="invoice reference" required /></label>
         <label><Text>Supplier invoice date</Text><input type="date" name="invoice date" required /></label>
-        <ReceivingGrid variants={receivingVariants.map(({ sku, article }) => ({ sku, name: article.name, unit: article.category.unit }))} />
+        <ReceivingGrid variants={receivingVariants.filter(({ sku }) => !receivingOrder || receivingOrder.lines.some((line) => line.sku === sku))
+          .map(({ sku, article }) => ({ sku, name: article.name, unit: article.category.unit }))} />
       </InventoryForm>
       <InventoryForm action={updateInventory.bind(null, "purchase return")} title="Return to supplier" submit="Post supplier return">
         <label><Text>Received line</Text><select name="purchase line" required><option value=""><Text>Select line</Text></option>{purchases.flatMap((purchase) => purchase.lines.map((line) => <option key={line.id} value={line.id}>{purchase.reference}{purchase.invoiceDate && ` · ${purchase.invoiceDate.toISOString().slice(0, 10)}`} · {purchase.supplier.name} · {line.quantity.toFixed()} received · {line.variantId}</option>))}</select></label>

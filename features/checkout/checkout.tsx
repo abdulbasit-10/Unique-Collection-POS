@@ -1,5 +1,6 @@
 "use client";
 
+import type { PromotionRule } from "./promotions";
 import type { PrintAgent } from "../../public/offline-counter/print-client.js";
 import { Text } from "../presentation/language";
 import Link from "next/link";
@@ -12,7 +13,7 @@ import { type Line, type Product, lineTotal, money, parseHundredths, quantityLab
 
 type HeldBill = { id: string; lines: Line[] };
 
-export function Checkout({ products, location, tenders, cashier, controls, counterScope, counterName, shiftOpen, inventoryLink, exchangeCredit, autoPrint, salespeople, printAgent }: { shiftOpen: boolean; inventoryLink: boolean; products: Product[]; cashier?: string; counterScope: string; counterName?: string; controls?: React.ReactNode; location: string | null; tenders: { id: string; name: string }[]; exchangeCredit?: { code: string; balance: number }; autoPrint?: boolean; salespeople?: { id: string; displayName: string }[]; printAgent?: PrintAgent | null }) {
+export function Checkout({ products, location, tenders, cashier, controls, counterScope, counterName, shiftOpen, inventoryLink, exchangeCredit, autoPrint, salespeople, printAgent, promotions }: { shiftOpen: boolean; inventoryLink: boolean; products: Product[]; cashier?: string; counterScope: string; counterName?: string; controls?: React.ReactNode; location: string | null; tenders: { id: string; name: string }[]; exchangeCredit?: { code: string; balance: number }; autoPrint?: boolean; salespeople?: { id: string; displayName: string }[]; printAgent?: PrintAgent | null; promotions?: PromotionRule[] }) {
   const router = useRouter();
   const filters = ["All products", ...new Set(products.map((product) => product.category))];
   const catalogue = new Map(products.map((product) => [product.sku, product]));
@@ -183,7 +184,7 @@ export function Checkout({ products, location, tenders, cashier, controls, count
                 return <div key={line.sku} className="bill-line"><div><strong>{product.name}</strong><small>{product.detail}</small></div><button className="icon" aria-label={`Remove ${product.name}`} onClick={() => setQuantity(product, 0)}><X size={16} /></button><div className="quantity">{product.unit === "METER" ? <button onClick={() => select(product)}>{quantityLabel(line.quantity, product.unit)}</button> : <><button aria-label={`Decrease ${product.name} quantity`} onClick={() => setQuantity(product, line.quantity - 100)}><Minus size={14} /></button><span>{line.quantity / 100}</span><button aria-label={`Increase ${product.name} quantity`} onClick={() => setQuantity(product, line.quantity + 100)}><Plus size={14} /></button></>}</div><b>{money(lineTotal(product.pricePaisa, line.quantity))}</b></div>;
               })}
             </div>
-            <footer><div className="total"><span><Text>Subtotal</Text></span><strong>{money(total)}</strong></div><SalePayment printAgent={printAgent} salespeople={salespeople} scope={counterScope} exchangeCredit={exchangeCredit} items={cart.flatMap((line) => { const product = catalogue.get(line.sku); return product ? [{ variantId: product.variantId, rollId: product.rollId, quantity: line.quantity, name: product.name, pricePaisa: product.pricePaisa, taxBasisPoints: product.taxBasisPoints }] : []; })} tenders={cart.every((line) => catalogue.has(line.sku)) ? tenders : []} onSaved={saleCompleted} /><button className="secondary hold" disabled={!cart.length} onClick={holdBill}><Clock3 size={17} /> <Text>Hold bill</Text></button>{!tenders.length && <p className="demo-note"><CircleHelp size={15} /> <Text>Configure a local cashier and active payment methods.</Text></p>}</footer>
+            <footer><div className="total"><span><Text>Subtotal</Text></span><strong>{money(total)}</strong></div><SalePayment promotions={promotions} printAgent={printAgent} salespeople={salespeople} scope={counterScope} exchangeCredit={exchangeCredit} items={cart.flatMap((line) => { const product = catalogue.get(line.sku); return product ? [{ variantId: product.variantId, rollId: product.rollId, quantity: line.quantity, name: product.name, pricePaisa: product.pricePaisa, taxBasisPoints: product.taxBasisPoints, promotionTarget: product.promotionTarget }] : []; })} tenders={cart.every((line) => catalogue.has(line.sku)) ? tenders : []} onSaved={saleCompleted} /><button className="secondary hold" disabled={!cart.length} onClick={holdBill}><Clock3 size={17} /> <Text>Hold bill</Text></button>{!tenders.length && <p className="demo-note"><CircleHelp size={15} /> <Text>Configure a local cashier and active payment methods.</Text></p>}</footer>
           </aside>
         </div>
       </main>

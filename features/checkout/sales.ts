@@ -6,6 +6,8 @@ import { redeemCredit, StoreCreditError, voucherReference } from "../payments/st
 import { isCustomerCredit, isStoreCredit } from "../payments/tender";
 import { chargeCustomerCredit, CreditError } from "../customers/credit";
 import { customerPhoneKey } from "./customer-phone";
+import { promotionRules } from "../inventory/promotion-rules";
+import { bestPromotion } from "./promotions";
 import { may } from "../access/permissions";
 
 type SaleItem = { variantId: string; rollId: string | null; quantity: number; discount?: Discount };
@@ -86,7 +88,7 @@ export function readSale(value: unknown): SaleInput {
 async function priceItem(tx: Prisma.TransactionClient, locationId: string, item: SaleItem) {
   const variant = await tx.variant.findUnique({
     where: { id: item.variantId, active: true },
-    include: { article: { include: { category: true } } },
+    include: { article: { include: { category: true, collection: true } } },
   });
   if (!variant) throw new SaleError("An item is no longer available.");
 
@@ -117,6 +119,7 @@ async function priceItem(tx: Prisma.TransactionClient, locationId: string, item:
     unitCostPaisa: variant.article.costPricePaisa,
     taxBasisPoints: variant.article.taxBasisPoints,
     pctCode: variant.article.pctCode,
+    promotionTarget: { category: variant.article.categoryId, article: variant.article.id, brand: variant.article.brandId ?? undefined, collection: variant.article.collectionId ?? undefined, season: variant.article.collection?.season },
     subtotal: (price * BigInt(item.quantity) + 50n) / 100n,
   };
 }
@@ -171,7 +174,7 @@ export async function saveSale(input: SaleInput, counter: Counter) {
           const retryPricing = pricedLines(savedLines.map((line, index) => ({
             subtotal: (line.unitPricePaisa * BigInt(input.items[index].quantity) + 50n) / 100n,
             taxBasisPoints: line.taxBasisPoints,
-            discount: input.items[index].discount,
+            discount: input.discount.value || input.items[index].discount?.value ? input.items[index].discount : { kind: "fixed", value: Number(line.promotionPaisa) },
           })), input.discount);
           if (!retryPricing || retryPricing.lines.some((line, index) => line.discountPaisa !== savedLines[index].discountPaisa)) {
             throw new SaleError("Sale reference was already used for different discounts.");
@@ -210,7 +213,10 @@ export async function saveSale(input: SaleInput, counter: Counter) {
         }
 
         const lines = await Promise.all(input.items.map((item) => priceItem(tx, counter.locationId, item)));
-        const pricing = pricedLines(lines.map((line, index) => ({ ...line, discount: input.items[index].discount })), input.discount);
+        const now = Date.now();
+        const rules = input.discount.value ? [] : await promotionRules(counter.locationId, new Date(now), tx);
+        const promotions = lines.map((line, index) => input.items[index].discount?.value ? { id: "", amount: 0n } : bestPromotion(rules, line.promotionTarget, line.subtotal, now));
+        const pricing = pricedLines(lines.map((line, index) => ({ ...line, discount: promotions[index].amount > 0n ? { kind: "fixed", value: Number(promotions[index].amount) } : input.items[index].discount })), input.discount);
         if (!pricing) throw new SaleError("Discount exceeds the subtotal.");
         const totalPaisa = pricing.total;
         const taxPaisa = pricing.lines.reduce((sum, line) => sum + line.taxPaisa, 0n);
@@ -218,7 +224,7 @@ export async function saveSale(input: SaleInput, counter: Counter) {
         if (totalPaisa !== paid) throw new SaleError("Payment must match the current total. Refresh prices before retrying.");
 
         const discountApprovedBy = await approveDiscount(tx, input, counter.cashierId, [
-          { subtotal: pricing.subtotal, amount: pricing.discountPaisa },
+          { subtotal: pricing.subtotal, amount: pricing.discountPaisa - promotions.reduce((sum, promotion) => sum + promotion.amount, 0n) },
           ...lines.map((line, index) => ({ subtotal: line.subtotal, amount: discountAmount(line.subtotal, input.items[index].discount ?? noDiscount) })),
         ]);
         const sale = await tx.sale.create({
@@ -235,8 +241,8 @@ export async function saveSale(input: SaleInput, counter: Counter) {
             taxPaisa,
             fiscalFeePaisa: 0n,
             lines: {
-              create: lines.map(({ subtotal: _subtotal, ...line }, index) => ({
-                ...line, discountPaisa: pricing.lines[index].discountPaisa, taxPaisa: pricing.lines[index].taxPaisa,
+              create: lines.map(({ subtotal: _subtotal, promotionTarget: _promotionTarget, ...line }, index) => ({
+                ...line, promotionPaisa: promotions[index].amount, discountPaisa: pricing.lines[index].discountPaisa, taxPaisa: pricing.lines[index].taxPaisa,
               })),
             },
             payments: {
@@ -255,7 +261,7 @@ export async function saveSale(input: SaleInput, counter: Counter) {
         }
         if (pricing.discountPaisa > 0n) await tx.auditEntry.create({ data: {
           locationId: counter.locationId, actorId: counter.cashierId, action: "SALE_DISCOUNT", subject: sale.id,
-          detail: { amountPaisa: pricing.discountPaisa.toString(), approver: discountApprovedBy },
+          detail: { amountPaisa: pricing.discountPaisa.toString(), approver: discountApprovedBy, promotions: promotions.filter((row) => row.amount > 0n).map((row) => ({ id: row.id, amountPaisa: row.amount.toString() })) },
         } });
         await tx.stockMovement.createMany({
           data: sale.lines.map((line) => ({

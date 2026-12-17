@@ -8,9 +8,10 @@ import { lineTotal, money, parseHundredths } from "./model";
 import { clearPending, stagePending } from "./pending-sales";
 import { type Discount, noDiscount, pricedLines } from "./pricing";
 import { isCustomerCredit, isStoreCredit } from "../payments/tender";
+import { bestPromotion, type PromotionRule, type PromotionTarget } from "./promotions";
 
 type TenderOption = { id: string; name: string };
-type Item = { variantId: string; rollId: string | null; quantity: number; pricePaisa: number; taxBasisPoints: number; name: string };
+type Item = { variantId: string; rollId: string | null; quantity: number; pricePaisa: number; taxBasisPoints: number; name: string; promotionTarget?: PromotionTarget };
 type Draft = { tenderId: string; amount: string; reference: string; received: string };
 type DiscountDraft = { kind: Discount["kind"]; text: string };
 
@@ -19,15 +20,21 @@ function readDiscountDraft({ kind, text }: DiscountDraft): Discount | null {
   return value === null || (kind === "percent" && value > 10_000) ? null : { kind, value };
 }
 
-function pricedItems(items: Item[], discount: Discount, lineDiscounts: (Discount | null)[] = []) {
+function pricedItems(items: Item[], discount: Discount, lineDiscounts: (Discount | null)[], promotions: PromotionRule[]) {
   if (lineDiscounts.includes(null)) return null;
-  return pricedLines(items.map((item, index) => ({
-    subtotal: BigInt(lineTotal(item.pricePaisa, item.quantity)), taxBasisPoints: item.taxBasisPoints,
-    discount: lineDiscounts[index] ?? noDiscount,
-  })), discount);
+  const now = Date.now();
+  let promotionTotal = 0n;
+  const priced = pricedLines(items.map((item, index) => {
+    const subtotal = BigInt(lineTotal(item.pricePaisa, item.quantity));
+    const manual = lineDiscounts[index] ?? noDiscount;
+    const amount = discount.value || manual.value ? 0n : bestPromotion(promotions, item.promotionTarget, subtotal, now).amount;
+    promotionTotal += amount;
+    return { subtotal, taxBasisPoints: item.taxBasisPoints, discount: amount ? { kind: "fixed", value: Number(amount) } : manual };
+  }), discount);
+  return priced && { ...priced, promotionTotal };
 }
 
-export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, salespeople = [], printAgent }: {
+export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, salespeople = [], printAgent, promotions = [] }: {
   items: Item[];
   scope: string;
   tenders: TenderOption[];
@@ -35,6 +42,7 @@ export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, sa
   printAgent?: PrintAgent | null;
   exchangeCredit?: { code: string; balance: number };
   salespeople?: { id: string; displayName: string }[];
+  promotions?: PromotionRule[];
 }) {
   const t = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -55,7 +63,7 @@ export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, sa
 
   const discount = readDiscountDraft({ kind, text: discountText });
   const lineDiscounts = lineDrafts.map(readDiscountDraft);
-  const pricing = discount ? pricedItems(items, discount, lineDiscounts) : null;
+  const pricing = discount ? pricedItems(items, discount, lineDiscounts, promotions) : null;
   const total = Number(pricing?.total ?? 0n);
   const tax = Number(pricing?.lines.reduce((sum, line) => sum + line.taxPaisa, 0n) ?? 0n);
   const paid = drafts.reduce((sum, draft) => sum + (parseHundredths(draft.amount) ?? 0), 0);
@@ -86,7 +94,7 @@ export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, sa
 
   function adjustSinglePayment(nextDiscount: Discount | null, nextLines: (Discount | null)[]) {
     if (drafts.length !== 1 || !nextDiscount) return;
-    const next = pricedItems(items, nextDiscount, nextLines);
+    const next = pricedItems(items, nextDiscount, nextLines, promotions);
     if (!next) return;
     if (exchangeCredit && drafts[0].reference === exchangeCredit.code) {
       setDrafts(initialPayments(Number(next.total)));
@@ -164,7 +172,7 @@ export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, sa
       setCustomerMatch(undefined);
       setUsername("");
       setPin("");
-      const initial = pricedItems(items, { kind: "fixed", value: 0 });
+      const initial = pricedItems(items, noDiscount, [], promotions);
       setDrafts(initialPayments(Number(initial?.total ?? 0n)));
       setError("");
       dialog.current?.showModal();
@@ -172,6 +180,7 @@ export function SalePayment({ items, tenders, scope, onSaved, exchangeCredit, sa
     <dialog className="checkout-payment" ref={dialog} onCancel={(event) => { if (locked) event.preventDefault(); }}>
       <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <h2><Text>Take payment</Text></h2>
+        {!!pricing?.promotionTotal && <p><Text>Promotion discount</Text> {money(Number(pricing.promotionTotal))}</p>}
         <fieldset disabled={locked}>
           <legend><Text>Bill discount</Text></legend>
           <label><Text>Type</Text><select value={kind} onChange={(event) => updateDiscount(event.target.value === "percent" ? "percent" : "fixed", discountText)}>
