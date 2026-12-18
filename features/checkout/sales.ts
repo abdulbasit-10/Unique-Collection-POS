@@ -215,7 +215,8 @@ export async function saveSale(input: SaleInput, counter: Counter) {
         const lines = await Promise.all(input.items.map((item) => priceItem(tx, counter.locationId, item)));
         const now = Date.now();
         const rules = input.discount.value ? [] : await promotionRules(counter.locationId, new Date(now), tx);
-        const promotions = lines.map((line, index) => input.items[index].discount?.value ? { id: "", amount: 0n } : bestPromotion(rules, line.promotionTarget, line.subtotal, now));
+        const promotions = lines.map((line, index) => input.items[index].discount?.value ? { id: "", amount: 0n } : bestPromotion(rules, line.promotionTarget, line.subtotal, now,
+          line.rollId ? 0 : input.items[index].quantity / 100));
         const pricing = pricedLines(lines.map((line, index) => ({ ...line, discount: promotions[index].amount > 0n ? { kind: "fixed", value: Number(promotions[index].amount) } : input.items[index].discount })), input.discount);
         if (!pricing) throw new SaleError("Discount exceeds the subtotal.");
         const totalPaisa = pricing.total;

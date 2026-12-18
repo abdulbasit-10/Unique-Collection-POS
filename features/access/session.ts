@@ -3,8 +3,9 @@ import { database } from "../../prisma/client";
 import { digest } from "./password";
 import { idleDeadline } from "./idle-policy";
 
-export const sessionCookie = "uc_pos_session";
-export const deviceCookie = "uc_pos_counter";
+const cookieNamespace = process.env.POS_CLIENT_TEST === "1" ? "uc_pos_client_test" : "uc_pos";
+export const sessionCookie = `${cookieNamespace}_session`;
+export const deviceCookie = `${cookieNamespace}_counter`;
 export const cookieSettings = {
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",

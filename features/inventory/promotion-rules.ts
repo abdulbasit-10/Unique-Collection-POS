@@ -17,10 +17,15 @@ function karachiDay(input: string) {
 export async function createPromotion(manager: Manager, data: FormData) {
   const name = field(data, "name"), selection = field(data, "target", 150);
   const divider = selection.indexOf(":"), scope = selection.slice(0, divider), target = selection.slice(divider + 1);
-  const kind = field(data, "kind"), amount = parseHundredths(field(data, "value"));
+  const kind = field(data, "kind"), raw = field(data, "value");
+  const freeUnits = kind === "bogo" ? Number(field(data, "free units")) : null;
+  const amount = kind === "bogo" ? Number(raw) : parseHundredths(raw);
   const startsAt = karachiDay(field(data, "start", 10));
   const endsAt = new Date(+karachiDay(field(data, "end", 10)) + 86_400_000);
-  if (!target || !amount || (kind !== "percent" && kind !== "fixed") || (kind === "percent" && amount > 10000) || startsAt >= endsAt) throw new InventoryError("Check the promotion amount and dates.");
+  if (!target || !amount || !["percent", "fixed", "bogo"].includes(kind) || (kind === "percent" && amount > 10000) || startsAt >= endsAt ||
+      (kind === "bogo" && (!Number.isInteger(amount) || amount < 1 || amount > 100 || !freeUnits || !Number.isInteger(freeUnits) || freeUnits < 1 || freeUnits > 100))) {
+    throw new InventoryError("Check the promotion amount and dates.");
+  }
   await database.$transaction(async (tx) => {
     const exists = scope === "category" ? await tx.category.findUnique({ where: { id: target } }) :
       scope === "brand" ? await tx.brand.findUnique({ where: { id: target } }) :
@@ -28,7 +33,7 @@ export async function createPromotion(manager: Manager, data: FormData) {
       scope === "season" ? await tx.collection.findFirst({ where: { season: target } }) :
       scope === "article" ? await tx.article.findUnique({ where: { id: target } }) : null;
     if (!exists) throw new InventoryError("Promotion target is unavailable.");
-    const rule = await tx.promotion.create({ data: { locationId: manager.locationId, name, scope, target, kind, value: BigInt(amount), startsAt, endsAt } });
+    const rule = await tx.promotion.create({ data: { locationId: manager.locationId, name, scope, target, kind, value: BigInt(amount), freeUnits, startsAt, endsAt } });
     await tx.auditEntry.create({ data: { ...manager, subject: rule.id, action: "PROMOTION_CREATED", detail: { name } } });
   });
 }

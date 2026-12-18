@@ -43,6 +43,7 @@ model Location {
   purchaseOrders PurchaseOrder[]
   supplierPayments SupplierPayment[]
   promotions Promotion[]
+  layaways Layaway[]
 }
 
 model Promotion {
@@ -53,12 +54,36 @@ model Promotion {
   target String
   kind String
   value BigInt
+  freeUnits Int?
   startsAt DateTime
   endsAt DateTime
   active Boolean @default(true)
   location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
 
   @@index([locationId, active, startsAt, endsAt])
+}
+
+model Layaway {
+  id String @id @db.Uuid
+  locationId String
+  customerId String
+  variantId String
+  description String
+  quantity Int
+  pricePaisa BigInt
+  costPaisa BigInt
+  taxBasisPoints Int
+  pctCode String?
+  totalPaisa BigInt
+  depositPaisa BigInt
+  status String @default("OPEN")
+  saleId String? @unique @db.Uuid
+  createdAt DateTime @default(now())
+  location Location @relation(fields: [locationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  variant Variant @relation(fields: [variantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sale Sale? @relation(fields: [saleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([locationId, status, createdAt])
 }
 
 model Customer {
@@ -69,6 +94,7 @@ model Customer {
   city       String?
   creditLimitPaisa BigInt @default(0)
   creditEntries CustomerCreditEntry[]
+  layaways Layaway[]
   location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
 
   @@unique([locationId, phone])
@@ -148,6 +174,7 @@ model Variant {
   rolls      FabricRoll[]
   movements  StockMovement[]
   saleLines  SaleLine[]
+  layaways   Layaway[]
 }
 
 model Barcode {
@@ -217,6 +244,7 @@ model Sale {
   payments         Payment[]
   returns          SaleReturn[]
   creditEntries    CustomerCreditEntry[]
+  layaway          Layaway?
 
   @@index([locationId, createdAt])
   @@index([locationId, customerPhone])

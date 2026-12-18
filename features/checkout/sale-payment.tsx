@@ -27,7 +27,7 @@ function pricedItems(items: Item[], discount: Discount, lineDiscounts: (Discount
   const priced = pricedLines(items.map((item, index) => {
     const subtotal = BigInt(lineTotal(item.pricePaisa, item.quantity));
     const manual = lineDiscounts[index] ?? noDiscount;
-    const amount = discount.value || manual.value ? 0n : bestPromotion(promotions, item.promotionTarget, subtotal, now).amount;
+    const amount = discount.value || manual.value ? 0n : bestPromotion(promotions, item.promotionTarget, subtotal, now, item.rollId ? 0 : item.quantity / 100).amount;
     promotionTotal += amount;
     return { subtotal, taxBasisPoints: item.taxBasisPoints, discount: amount ? { kind: "fixed", value: Number(amount) } : manual };
   }), discount);

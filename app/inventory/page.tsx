@@ -36,6 +36,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   return <CounterDetail session={session} section="/inventory" description="Manage products, receive supplier stock and reconcile quantities.">
     <nav className="detail-actions no-print" aria-label="Inventory shortcuts"><a className="secondary" href="#stock-on-hand"><Text>Stock on hand</Text></a><a className="secondary" href="#receive-stock"><Text>Receive stock</Text></a><Link className="secondary" href="/inventory/labels"><Text>Barcode labels</Text></Link><Link className="secondary" href="/inventory/counts"><Text>Stock counts</Text></Link><Link className="secondary" href="/inventory/reconciliation"><Text>Offline reconciliation</Text></Link></nav>
     <div className="detail-actions"><Link className="secondary" href="/inventory/procurement"><Text>Purchase orders and suppliers</Text></Link>
+      <Link className="secondary" href="/inventory/layaway">Bayana / layaway</Link>
       {owner && <><Link className="secondary" href="/inventory/promotions"><Text>Promotions</Text></Link>
         <Link className="secondary" href="/inventory/website-stock"><Text>Website stock buffer</Text></Link></>}
     </div>

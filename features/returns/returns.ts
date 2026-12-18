@@ -3,6 +3,7 @@ import { Prisma } from "../../prisma/generated/client";
 import { decimal, field, InventoryError } from "../inventory/inventory";
 import { issueCredit } from "../payments/store-credit";
 import { STORE_CREDIT_TENDER, isCustomerCredit, isStoreCredit } from "../payments/tender";
+import { BAYANA_TENDER_ID } from "../inventory/layaway";
 
 type Operator = { locationId: string; actorId: string; mayOverride: boolean };
 
@@ -91,7 +92,10 @@ export async function postReturn(operator: Operator, data: FormData, operation: 
     for (const refund of sale.returns.flatMap((row) => row.refunds)) {
       refunded.set(refund.tenderId, (refunded.get(refund.tenderId) ?? 0n) + refund.amountPaisa);
     }
-    const paidTenders = [...sale.payments.filter(({ tender }) => !isCustomerCredit(tender.name)), ...sale.creditEntries.flatMap((entry) =>
+    const depositCash = sale.payments.some((payment) => payment.tenderId === BAYANA_TENDER_ID) ?
+      await tx.tender.findUniqueOrThrow({ where: { name: "Cash" }, select: { id: true } }) : null;
+    const paidTenders = [...sale.payments.filter(({ tender }) => !isCustomerCredit(tender.name)).map((payment) =>
+      depositCash && payment.tenderId === BAYANA_TENDER_ID ? { ...payment, tenderId: depositCash.id } : payment), ...sale.creditEntries.flatMap((entry) =>
       entry.kind === "PAYMENT" && entry.tenderId ? [{ tenderId: entry.tenderId, amountPaisa: -entry.amountPaisa }] : [])];
     let outstanding = payout;
     const refunds = selectedTender ? [{ tenderId: selectedTender.id, amountPaisa: payout }] : paidTenders.flatMap((payment) => {

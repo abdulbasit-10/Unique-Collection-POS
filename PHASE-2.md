@@ -14,7 +14,8 @@ Phase 2 started with the local customer workflow. Client APIs and Phase 1 shop h
 | FR-RPT-06–09 Reports | Collection and season sell-through, 60–89, 90–179 and 180+ day stock aging, staff by tender, and outstanding customer balances with the oldest unpaid sale. |
 | FR-WEB-02/03 Website stock settings | Local per-variant stock buffer and owner preview. The website sync flag defaults off. Live application of the buffer is deferred with website integration. |
 | FR-WEB-01/03, FR-PRM-04, FR-FBR-07 | Client website stock sync, shared website promotion use and FBR submission are deferred with client APIs. |
-| FR-SAL-12, FR-PRM-02 | Optional Phase 2 items still open. These are bayana/layaway and buy-X-get-Y promotions. |
+| FR-SAL-12 Bayana / layaway | Cash deposit reserves sellable pieces at the recorded regular price. Collect the balance to create the final sale, or refund the deposit and release reserved stock. Deposits and final receipts reconcile through the cash shift without counting the deposit twice. |
+| FR-PRM-02 Buy-X-get-Y | Scheduled buy-X-get-Y on the same eligible piece SKU. It competes with other eligible line discounts without stacking. |
 
 All migrations replayed in an isolated PostgreSQL schema. The checks covered phone normalization, profile edits, store isolation, older receipts, available voucher balance, and the WhatsApp draft URL.
 
@@ -23,3 +24,11 @@ Udhaar verification passed in an isolated PostgreSQL schema. Checks covered conc
 WhatsApp reminder verification covered the default and saved templates, Urdu and URL encoding, the updated balance after payment, fully paid accounts, store isolation, and redirect permissions. The template migration was applied to the local POS database.
 
 An isolated PostgreSQL run verified partial and full PO receiving, over-receipt and cross-store rejection, supplier returns and duplicate-safe payments, overlapping promotion selection at sale and retry, stock aging and sell-through, staff tender and customer credit reporting, and the local stock buffer preview.
+
+## Client testing
+
+The client test launcher uses the local PostgreSQL schema `pos_client_test`. It seeds fictional products, purchases, customers, sales, udhaar, promotions and bayana. Start it from the project folder with `npm run client:test` after `npm run build`. Open [test sign-in](http://localhost:3100/sign-in), sign in as `client-owner`, and approve the browser. The command prints the test-only password. Running the launcher again preserves existing client test activity. Real business data belongs in the normal POS schema.
+
+PostgreSQL integration checks verified reserved stock, duplicate-safe deposits and collection, cancellation and cash reconciliation, refunding a completed reservation, and buy-2-get-1 checkout and retry. The local application migration applied successfully. The client test schema contains four products, two customers, two sample receipts, one open reservation and one promotion. The sample owner and product SKUs were absent from the normal POS schema.
+
+The production build passed. A local authenticated smoke test on port 3100 verified the isolated checkout, customer, procurement, bayana and promotions screens and their sample records.
