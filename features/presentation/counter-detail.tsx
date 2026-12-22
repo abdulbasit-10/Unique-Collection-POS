@@ -2,8 +2,6 @@ import Link from "next/link";
 import { ArrowLeftRight, BarChart3, ChevronRight, LayoutGrid, LogOut, Package, ReceiptText, Store, Tags, UserRoundCog, Users, Wallet } from "lucide-react";
 import { signOut } from "../access/actions";
 import type { staffSession } from "../access/session";
-import { IdleLock } from "../access/idle-lock";
-import { idleSeconds } from "../access/idle-policy";
 import { may } from "../access/permissions";
 import { LanguageToggle, Text } from "./language";
 
@@ -29,7 +27,7 @@ export function CounterLinks({ role, active }: { role: Session["staff"]["role"];
     return <Link key={href} href={href} aria-current={active === href ? "page" : undefined}>
       <Icon size={17} aria-hidden="true" /> <Text>{entry.label}</Text>
     </Link>;
-  })}<form action={signOut}><button type="submit"><LogOut size={17} aria-hidden="true" /> <Text>Sign out</Text></button></form><LanguageToggle /><IdleLock seconds={idleSeconds()} /></>;
+  })}<form action={signOut}><button type="submit"><LogOut size={17} aria-hidden="true" /> <Text>Sign out</Text></button></form><LanguageToggle /></>;
 }
 
 export function CounterDetail({ session, section, title, description, children }: {

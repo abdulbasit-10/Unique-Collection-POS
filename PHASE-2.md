@@ -27,7 +27,7 @@ An isolated PostgreSQL run verified partial and full PO receiving, over-receipt 
 
 ## Client testing
 
-The client test launcher uses the local PostgreSQL schema `pos_client_test`. It seeds fictional products, purchases, customers, sales, udhaar, promotions and bayana. Start it from the project folder with `npm run client:test` after `npm run build`. Open [test sign-in](http://localhost:3100/sign-in), sign in as `client-owner`, and approve the browser. The command prints the test-only password. Running the launcher again preserves existing client test activity. Real business data belongs in the normal POS schema.
+The client test launcher uses the local PostgreSQL schema `pos_client_test`. It seeds fictional products, purchases, customers, sales, udhaar, promotions and bayana. Start it from the project folder with `npm run client:test` after `npm run build`. Open [test sign-in](http://localhost:3100/sign-in), sign in with the existing POS Owner credentials, and approve the browser. Restarting the launcher refreshes the sample login from the existing Owner account and preserves test activity. Real business data belongs in the normal POS schema.
 
 PostgreSQL integration checks verified reserved stock, duplicate-safe deposits and collection, cancellation and cash reconciliation, refunding a completed reservation, and buy-2-get-1 checkout and retry. The local application migration applied successfully. The client test schema contains four products, two customers, two sample receipts, one open reservation and one promotion. The sample owner and product SKUs were absent from the normal POS schema.
 

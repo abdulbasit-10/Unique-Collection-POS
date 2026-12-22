@@ -27,8 +27,6 @@ const urdu: Record<string, string> = {
   "Switch cashier": "کیشیئر تبدیل کریں",
   "Staff verification": "اسٹاف کی تصدیق",
   "Use your staff username and PIN to take over this counter.": "اس کاؤنٹر کو سنبھالنے کے لیے اپنا صارف نام اور پن درج کریں۔",
-  "Counter locked": "کاؤنٹر مقفل ہے",
-  "Sign in to continue using this counter.": "کاؤنٹر استعمال کرنے کے لیے دوبارہ سائن اِن کریں۔",
   Checkout: "چیک آؤٹ",
   "Cash shift": "کیش شفٹ",
   Receipts: "رسیدیں",

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scryptSync } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 
 const target = new URL(process.env.DATABASE_URL ?? "");
@@ -7,7 +7,65 @@ if (!["127.0.0.1", "localhost", "[::1]"].includes(target.hostname) || target.pat
 }
 const share = process.argv.includes("--share");
 const port = share ? "3101" : "3100";
-target.searchParams.set("schema", share ? `pos_client_preview_${randomBytes(8).toString("hex")}` : "pos_client_test");
+const previewSchema = process.argv.find((arg) => arg.startsWith("--preview-schema="))?.slice("--preview-schema=".length);
+if (previewSchema !== undefined && (!share || !/^pos_client_preview_[0-9a-f]{16}$/.test(previewSchema))) {
+  throw new Error("Pass a valid sample preview schema with --share.");
+}
+const main = new URL(target);
+main.searchParams.set("schema", "public");
+const { PrismaClient } = await import("../prisma/generated/client/index.js");
+const mainDb = new PrismaClient({ datasourceUrl: main.toString() });
+const syncOnly = process.argv.includes("--sync-owner-only");
+const { ownerIdentity, sampleSchemas } = await (async () => {
+  try {
+    const owners = await mainDb.staffAccount.findMany({
+      where: { role: "OWNER", active: true },
+      select: { username: true, displayName: true, passwordHash: true, pinHash: true, role: true },
+    });
+    const ownerIdentity = owners.find(({ username }) => username === "owner") ?? (owners.length === 1 ? owners[0] : undefined);
+    if (!ownerIdentity) throw new Error("Client testing requires an existing active Owner in the main POS.");
+    const sampleSchemas = syncOnly ? await mainDb.$queryRaw`
+      SELECT schema_name FROM information_schema.schemata
+      WHERE schema_name = 'pos_client_test' OR schema_name ~ '^pos_client_preview_[0-9a-f]{16}$'
+    ` : [];
+    return { ownerIdentity, sampleSchemas };
+  } finally {
+    await mainDb.$disconnect();
+  }
+})();
+
+async function syncSampleOwner(tx, seeded) {
+  const sampleOwner = await tx.staffAccount.findUniqueOrThrow({ where: { id: seeded.actorId } });
+  if (sampleOwner.role !== "OWNER") throw new Error("The sample fixture owner has an unexpected role.");
+  const credentialsChanged = sampleOwner.username !== ownerIdentity.username ||
+    sampleOwner.passwordHash !== ownerIdentity.passwordHash || sampleOwner.pinHash !== ownerIdentity.pinHash;
+  if (!credentialsChanged && sampleOwner.active && sampleOwner.displayName === ownerIdentity.displayName) return;
+  if (credentialsChanged || !sampleOwner.active) {
+    await tx.staffSession.deleteMany({ where: { staffId: sampleOwner.id } });
+  }
+  await tx.staffAccount.update({ where: { id: sampleOwner.id }, data: { ...ownerIdentity, active: true } });
+}
+
+if (syncOnly) {
+  for (const { schema_name: schema } of sampleSchemas) {
+    target.searchParams.set("schema", schema);
+    const sampleDb = new PrismaClient({ datasourceUrl: target.toString() });
+    try {
+      const ready = await sampleDb.$transaction(async (tx) => {
+        const seeded = await tx.auditEntry.findFirst({ where: { action: "CLIENT_TEST_SEEDED" } });
+        if (!seeded) return false;
+        await syncSampleOwner(tx, seeded);
+        return true;
+      });
+      if (ready) console.log(`Existing Owner login ready in ${schema}`);
+    } finally {
+      await sampleDb.$disconnect();
+    }
+  }
+  process.exit(0);
+}
+
+target.searchParams.set("schema", share ? previewSchema ?? `pos_client_preview_${randomBytes(8).toString("hex")}` : "pos_client_test");
 process.env.DATABASE_URL = target.toString();
 process.env.POS_PRINT_AGENT_TOKEN = "";
 process.env.POS_LOCAL_CASHIER_ID = "";
@@ -16,19 +74,18 @@ process.env.POS_CLIENT_TEST = "1";
 const migration = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], { stdio: "inherit" });
 if (migration.status !== 0) throw new Error("Client test migrations failed.");
 
-const { PrismaClient } = await import("../prisma/generated/client/index.js");
 const db = new PrismaClient();
 const ago = (days) => new Date(Date.now() - days * 86_400_000);
-const username = "client-owner";
-const password = share ? randomBytes(18).toString("base64url") : "ClientReview!2026";
-const salt = randomBytes(16).toString("hex");
 try {
   await db.$transaction(async (tx) => {
-    if (await tx.auditEntry.findFirst({ where: { action: "CLIENT_TEST_SEEDED" } })) return;
+    const seeded = await tx.auditEntry.findFirst({ where: { action: "CLIENT_TEST_SEEDED" } });
+    if (seeded) {
+      await syncSampleOwner(tx, seeded);
+      return;
+    }
     if (await tx.location.count() || await tx.staffAccount.count()) throw new Error("The client test schema already contains another setup.");
     const location = await tx.location.create({ data: { name: "Unique Collection · Test Store" } });
-    const owner = await tx.staffAccount.create({ data: { username, displayName: "Test Owner", role: "OWNER",
-      passwordHash: `${salt}:${scryptSync(password, salt, 64).toString("hex")}` } });
+    const owner = await tx.staffAccount.create({ data: ownerIdentity });
     const locationId = location.id, actorId = owner.id;
     const shift = await tx.counterShift.create({ data: { locationId, cashierId: actorId, openingPaisa: 250000n } });
     const cash = await tx.tender.upsert({ where: { name: "Cash" }, create: { name: "Cash" }, update: { active: true } });
@@ -89,7 +146,7 @@ try {
   }, { isolationLevel: "Serializable", timeout: 20_000 });
 } finally { await db.$disconnect(); }
 
-console.log(`Client test owner: ${username} / ${password}`);
+console.log(`Sign in with your existing Owner credentials (${ownerIdentity.username}).`);
 if (process.argv.includes("--seed-only")) process.exit(0);
 console.log(`Client test POS: http://localhost:${port}/sign-in`);
 const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", port], { stdio: "inherit" });

@@ -18,17 +18,19 @@ h1 { font: 500 clamp(2.4rem, 5vw, 3.6rem)/1.05 Georgia, serif; letter-spacing: -
 h2 { font-size: 1.15rem; }
 small { display: block; font-size: .82rem; }
 .shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100dvh; }
-.sidebar { position: sticky; top: 0; height: 100dvh; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 15px; padding: 18px 12px 14px; background: #171b18; color: #f8f9f4; }
+.sidebar { position: sticky; top: 0; align-self: start; min-height: 100dvh; display: flex; flex-direction: column; gap: 9px; padding: 12px 10px; background: #171b18; color: #f8f9f4; font-size: .8rem; line-height: 1.35; }
+@media (max-height: 850px) { .sidebar { position: static; align-self: stretch; } }
 .sidebar > * { flex-shrink: 0; }
-.brand, .store { display: flex; align-items: center; gap: 12px; padding-inline: 5px; }
-.brand { font: 500 1.06rem Georgia, serif; }
-.brand small, .store small { color: #b9c4ba; margin-top: 4px; font-family: system-ui, sans-serif; }
+.brand, .store { display: flex; align-items: center; gap: 8px; padding-inline: 5px; }
+.brand { font: 500 .96rem Georgia, serif; }
+.brand small, .store small { color: #b9c4ba; margin-top: 3px; font: .7rem system-ui, sans-serif; }
 .monogram { display: grid; place-items: center; width: 37px; height: 37px; border: 1px solid #7e9383; border-radius: 9px; color: #d2e7d5; flex: none; }
-.sidebar nav { display: grid; gap: 6px; }
-.sidebar nav button { display: flex; align-items: center; gap: 11px; text-align: left; border: 0; border-radius: 9px; padding: 12px; background: transparent; color: #dbe4dc; }
+.sidebar nav { display: grid; gap: 2px; }
+.sidebar nav button { display: flex; align-items: center; gap: 7px; text-align: start; border: 0; border-radius: 7px; min-height: 30px; padding: 4px 7px; background: transparent; color: #dbe4dc; }
+.sidebar nav svg, .sidebar .counter-controls svg { width: 15px; height: 15px; flex: none; }
 .sidebar nav button:hover, .sidebar nav .active { background: #2a4133; color: white; }
 .sidebar nav span { margin-left: auto; font-size: .83rem; }
-.store { margin-top: auto; border-top: 1px solid #38443a; padding-top: 12px; font-size: .9rem; }
+.store { margin-top: auto; border-top: 1px solid #38443a; padding-top: 8px; font-size: .8rem; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 28px; min-height: 69px; background: white; border-bottom: 1px solid var(--line); }
 .topbar > div { display: flex; align-items: center; gap: 10px; font-size: .9rem; color: var(--muted); }
 .topbar strong { color: var(--ink); }
@@ -99,7 +101,7 @@ dialog input, dialog select { border: 1px solid var(--line); color: var(--ink); 
 .payment-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(76px, .55fr) auto; gap: 8px; align-items: end; }
 .receipt-line { border-bottom: 1px solid var(--line); padding-bottom: 7px; }
 @media (max-width: 1050px) { .shell { grid-template-columns: 184px minmax(0, 1fr); } .workspace { padding: 20px; gap: 16px; } }
-@media (max-width: 850px) { .shell { display: block; } .sidebar { position: static; height: auto; overflow: visible; flex-direction: row; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px; } .sidebar nav { display: flex; gap: 4px; flex-wrap: wrap; } .sidebar nav button { padding: 8px; } .store { display: none; } }
+@media (max-width: 850px) { .shell { display: block; } .sidebar { position: static; min-height: 0; flex-direction: row; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px; } .sidebar nav { display: flex; gap: 3px; flex-wrap: wrap; } .store { display: none; } }
 @media (max-width: 620px) { .workspace { grid-template-columns: 1fr; padding: 15px; } .topbar { padding-inline: 15px; } .topbar > div { gap: 5px; font-size: .8rem; } .bill { position: static; min-height: 340px; } .products { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .operations { max-width: 1120px; margin: auto; padding: 32px 20px; }
@@ -134,7 +136,6 @@ dialog input, dialog select { border: 1px solid var(--line); color: var(--ink); 
   .print-labels { margin: 0; gap: 0; }
   .print-label { border: 0; }
 }
-.idle-lock[open] { position: fixed; inset: 0; z-index: 10000; display: grid; width: 100%; height: 100%; margin: 0; padding: 2rem; place-content: center; justify-items: center; color: #173326; background: #f2f4ee; text-align: center; border: 0; }
 .language-toggle button { border: 1px solid currentColor; border-radius: 0.5rem; padding: 0.35rem 0.7rem; background: transparent; color: inherit; }
 [dir="rtl"] h1 { letter-spacing: normal; line-height: 1.35; }
 [dir="rtl"] th, [dir="rtl"] td { text-align: start; }

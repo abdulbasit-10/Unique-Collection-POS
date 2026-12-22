@@ -5,8 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { database } from "../../prisma/client";
 import { digest, hashPassword, verifyPassword } from "./password";
-import { cookieSettings, deviceCookie, registeredBrowser, renewStaffSession, sessionCookie, staffSession } from "./session";
-import { idleDeadline } from "./idle-policy";
+import { cookieSettings, deviceCookie, registeredBrowser, sessionCookie, staffSession } from "./session";
 import { languageCookie, personalLanguageCookie, readLanguage } from "../presentation/messages";
 
 const sessionLength = 8 * 60 * 60;
@@ -40,6 +39,7 @@ export async function signIn(_: string, data: FormData) {
   const token = randomBytes(32).toString("hex");
   const counterToken = counter && device ? device : randomBytes(32).toString("hex");
   const previous = store.get(sessionCookie)?.value;
+  const expiresAt = new Date(Date.now() + sessionLength * 1000);
   const signedIn = await database.$transaction(async (tx) => {
     let counterId = counter?.id;
     if (!counterId) {
@@ -62,12 +62,12 @@ export async function signIn(_: string, data: FormData) {
 
     if (previous) await tx.staffSession.deleteMany({ where: { id: digest(previous) } });
     await tx.staffSession.create({
-      data: { id: digest(token), counterId, staffId: staff.id, expiresAt: idleDeadline() },
+      data: { id: digest(token), counterId, staffId: staff.id, expiresAt },
     });
     return true;
   });
   if (!signedIn) return "Set up a single store before approving a browser.";
-  store.set(sessionCookie, token, { ...cookieSettings, maxAge: sessionLength });
+  store.set(sessionCookie, token, { ...cookieSettings, expires: expiresAt });
   const language = readLanguage(store.get(personalLanguageCookie(staff.id))?.value ?? store.get(languageCookie)?.value);
   store.set(languageCookie, language, { ...cookieSettings, maxAge: 31_536_000 });
   store.set(personalLanguageCookie(staff.id), language, { ...cookieSettings, maxAge: 31_536_000 });
@@ -82,12 +82,6 @@ export async function signOut() {
   store.delete(sessionCookie);
   redirect("/sign-in");
 }
-
-export async function refreshActiveSession() {
-  const store = await cookies();
-  return renewStaffSession(store.get(sessionCookie)?.value, store.get(deviceCookie)?.value);
-}
-
 
 /** Switches the signed-in cashier using a personal PIN on the active counter. */
 export async function switchCashier(_: string, data: FormData) {
@@ -110,15 +104,16 @@ export async function switchCashier(_: string, data: FormData) {
   const previous = store.get(sessionCookie)?.value;
   if (!previous) return "This session has ended.";
   const token = randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + sessionLength * 1000);
   await database.$transaction(async (tx) => {
     await tx.staffSession.delete({ where: { id: digest(previous) } });
     await tx.staffSession.create({ data: {
       id: digest(token), staffId: next.id, counterId: current.counter.id,
-      expiresAt: idleDeadline(),
+      expiresAt,
     } });
   });
   attempts.delete(key);
-  store.set(sessionCookie, token, { ...cookieSettings, maxAge: sessionLength });
+  store.set(sessionCookie, token, { ...cookieSettings, expires: expiresAt });
   store.set(languageCookie, readLanguage(store.get(personalLanguageCookie(next.id))?.value), { ...cookieSettings, maxAge: 31_536_000 });
   redirect("/");
 }
