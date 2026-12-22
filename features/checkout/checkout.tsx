@@ -1,5 +1,7 @@
 "use client";
 
+import { CounterSidebar } from "../presentation/counter-sidebar";
+
 import type { PromotionRule } from "./promotions";
 import type { PrintAgent } from "../../public/offline-counter/print-client.js";
 import { Text } from "../presentation/language";
@@ -139,15 +141,16 @@ export function Checkout({ products, location, tenders, cashier, controls, count
 
   return (
     <div className="shell checkout-shell">
-      <aside className="sidebar">
-        <div className="brand"><span className="monogram">UC</span><div>Unique Collection<small><Text>Point of sale</Text></small></div></div>
+      <CounterSidebar
+        brand={<div className="brand"><span className="monogram">UC</span><div>Unique Collection<small><Text>Point of sale</Text></small></div></div>}
+        store={<div className="store"><Store size={18} /><div>{location ?? "Store setup pending"}<small>{counterName ?? "Local counter"}</small></div></div>}
+      >
         <nav aria-label="Counter navigation">
           <button className={view === "checkout" ? "active" : ""} aria-current={view === "checkout" ? "page" : undefined} onClick={() => setView("checkout")}><Grid2X2 size={18} /> <Text>Checkout</Text></button>
           <button className={view === "held" ? "active" : ""} aria-current={view === "held" ? "page" : undefined} onClick={() => setView("held")}><Clock3 size={18} /> <Text>Held bills</Text> <span>{held.length}</span></button>
         </nav>
         {controls && <div className="counter-controls">{controls}</div>}
-        <div className="store"><Store size={18} /><div>{location ?? "Store setup pending"}<small>{counterName ?? "Local counter"}</small></div></div>
-      </aside>
+      </CounterSidebar>
       <main>
         <header className="topbar"><div><Text>Counter</Text> <ChevronRight size={15} /> <strong>{view === "checkout" ? "Checkout" : "Held bills"}</strong></div><div><span className="checkout-cashier">{cashier ?? "Local counter"}</span>{online !== null && <span className="network"><i data-online={online} />{online ? "Online" : "Offline"}</span>}</div></header>
         <div className="workspace">
@@ -174,7 +177,7 @@ export function Checkout({ products, location, tenders, cashier, controls, count
             </>}
             {view === "held" && (held.length ? held.map((bill, index) => <div className="record" key={bill.id}><div><strong><Text>Held bill</Text> {index + 1}</strong><small>{bill.lines.length} <Text>product lines</Text></small></div><button className="secondary" onClick={() => recall(bill)}><Text>Recall bill</Text></button></div>) : <p className="empty-list"><Text>No held bills.</Text></p>)}
           </section>
-          <aside className="bill" aria-label="Current bill">
+          <aside className="bill" id="current-bill" aria-label="Current bill" tabIndex={-1}>
             <header><span className="checkout-bill-icon"><ReceiptText size={20} /></span><div><h2><Text>Current bill</Text></h2><p>{cart.length} {cart.length === 1 ? "line" : "lines"}</p></div><button className="icon" aria-label="Clear current bill" disabled={!cart.length} onClick={() => { setCart([]); setNotice(""); }}><Trash2 size={18} /></button></header>
             <div className="checkout-shift" data-open={shiftOpen}><span><Wallet size={15} /> <Text>{shiftOpen ? "Shift open" : "Shift closed"}</Text></span>{!shiftOpen && controls && <Link href="/shift"><Text>Open cash shift</Text></Link>}</div>
             <div className="bill-lines">{cart.length === 0 && <div className="empty-cart"><span><ShoppingBag size={26} /></span><strong><Text>Your bill is empty</Text></strong><p><Text>Scan a barcode or select a product.</Text></p></div>}
@@ -187,6 +190,13 @@ export function Checkout({ products, location, tenders, cashier, controls, count
             <footer><div className="total"><span><Text>Subtotal</Text></span><strong>{money(total)}</strong></div><SalePayment promotions={promotions} printAgent={printAgent} salespeople={salespeople} scope={counterScope} exchangeCredit={exchangeCredit} items={cart.flatMap((line) => { const product = catalogue.get(line.sku); return product ? [{ variantId: product.variantId, rollId: product.rollId, quantity: line.quantity, name: product.name, pricePaisa: product.pricePaisa, taxBasisPoints: product.taxBasisPoints, promotionTarget: product.promotionTarget }] : []; })} tenders={cart.every((line) => catalogue.has(line.sku)) ? tenders : []} onSaved={saleCompleted} /><button className="secondary hold" disabled={!cart.length} onClick={holdBill}><Clock3 size={17} /> <Text>Hold bill</Text></button>{!tenders.length && <p className="demo-note"><CircleHelp size={15} /> <Text>Configure a local cashier and active payment methods.</Text></p>}</footer>
           </aside>
         </div>
+        {cart.length > 0 && <div className="mobile-bill-bar no-print">
+          <a href="#current-bill" className="primary">
+            <ShoppingBag size={18} aria-hidden="true" />
+            <span><Text>View bill</Text> <span className="mobile-bill-count">{cart.length}</span></span>
+            <strong>{money(total)}</strong>
+          </a>
+        </div>}
       </main>
       <dialog ref={fabricDialog} onClose={() => setFabric(null)}>{fabric && <form onSubmit={(event) => {
         event.preventDefault();

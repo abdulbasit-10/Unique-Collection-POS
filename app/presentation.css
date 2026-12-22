@@ -54,7 +54,6 @@ html:has(.uc-login) { scrollbar-width: none; }
   .uc-artwork { grid-template-columns: 1fr; grid-template-rows: 1fr; }
   .uc-kurta { grid-row: auto; }
   .uc-waistcoat, .uc-fabric { display: none; }
-  .counter-controls { display: flex; flex-wrap: wrap; }
 }
 @media (max-width: 570px) {
   .uc-header { min-height: 71px; }
@@ -114,9 +113,7 @@ html:has(.uc-login) { scrollbar-width: none; }
 }
 @media (max-width: 690px) {
   .checkout-shell .workspace { grid-template-columns: minmax(0, 1fr); }
-  .checkout-shell .bill { position: static; min-height: 360px; }
-  .checkout-shell .checkout-hero { min-height: 145px; }
-  .checkout-hero-art { opacity: .48; }
+  .checkout-shell .bill { position: static; min-height: 0; scroll-margin-top: 12px; }
 }
 
 @media screen {
@@ -150,12 +147,52 @@ html:has(.uc-login) { scrollbar-width: none; }
   .detail-denominations input { width: 100%; }
 }
 @media (max-width: 850px) {
-  .shell .counter-controls { display: flex; flex-wrap: wrap; width: 100%; }
-  .shell .counter-controls a, .shell .counter-controls button { width: auto; padding: 6px 8px; min-height: 34px; }
+  .shell .topbar { min-height: 48px; padding-block: 8px; }
+  .shell .sidebar-links .counter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .shell .sidebar-links .counter-controls a, .shell .sidebar-links .counter-controls button { padding: 6px 8px; min-height: 42px; }
 }
 @media (max-width: 500px) {
   .detail-workspace .topbar .detail-profile { display: none; }
   .detail-hero-icon { width: 43px; height: 43px; }
+}
+.mobile-bill-bar { display: none; }
+
+@media screen and (max-width: 690px) {
+  .checkout-shell .workspace { padding: 12px 14px 20px; gap: 16px; }
+  .checkout-shell .checkout-hero { min-height: 0; padding: 13px 14px; margin-bottom: 10px; border-radius: 11px; }
+  .checkout-shell .checkout-hero h1, .detail-hero h1 { font: 650 1.5rem/1.2 system-ui, sans-serif; letter-spacing: -.03em; }
+  .checkout-counter-name { margin-bottom: 3px; font-size: .67rem; }
+  .checkout-hero p, .checkout-hero-art { display: none; }
+  .checkout-shell .topbar > div { font-size: .8rem; }
+  .checkout-shell .search { gap: 7px; padding: 3px 4px 3px 10px; }
+  .checkout-shell .search input { font-size: 1rem; }
+  .checkout-shell .search button { min-height: 44px; padding-inline: 8px; }
+  .checkout-shell .filters { gap: 5px; margin: 8px 0 12px; }
+  .checkout-shell .filters button { min-height: 36px; padding-inline: 9px; font-size: .78rem; }
+  .checkout-shell .catalogue-label h2, .checkout-shell .bill h2 { font-size: 1rem; }
+  .checkout-shell .catalogue-label span { font-size: .75rem; }
+  .checkout-shell .products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .checkout-shell .swatch { height: 68px; padding: 6px; }
+  .checkout-shell .swatch span { font-size: .68rem; }
+  .checkout-shell .product-body { gap: 3px; padding: 9px; overflow-wrap: anywhere; }
+  .checkout-shell .product-body strong, .checkout-shell .product-bottom b { font-size: .88rem; }
+  .checkout-shell .product-body small, .checkout-shell .product-body > span { font-size: .72rem; }
+  .checkout-shell .product-bottom .add { width: 25px; height: 25px; flex-shrink: 0; }
+  .checkout-empty { padding: 18px 12px; gap: 6px; margin-top: 6px; font-size: .82rem; }
+  .checkout-shell .bill header, .checkout-shell .bill footer { padding: 12px; }
+  .checkout-shell .bill-line { padding: 10px 12px; }
+  .checkout-shell .quantity button, .checkout-shell .bill .icon { min-width: 44px; min-height: 44px; }
+  .checkout-shell .empty-cart { padding: 20px 12px; }
+  .checkout-shell .bill footer .total strong { font-size: 1.4rem; }
+  .checkout-shell:has(.mobile-bill-bar) > main { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+  .mobile-bill-bar { position: fixed; inset: auto 0 0; z-index: 5; display: block; padding: 7px 14px calc(7px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
+  .mobile-bill-bar a { display: grid; grid-template-columns: auto 1fr auto; min-height: 44px; text-decoration: none; text-align: start; font-size: .875rem; }
+  .mobile-bill-count { margin-inline-start: 4px; padding: 2px 6px; border-radius: 5px; background: #ffffff26; font-size: .75rem; }
+  .detail-content.operations { padding: 12px 14px; }
+  .detail-hero { gap: 9px; padding: 13px; margin-bottom: 12px; border-radius: 11px; }
+  .detail-hero p { margin-top: 3px; font-size: .82rem; }
+  .detail-hero-icon { width: 36px; height: 36px; }
+  .detail-hero-icon svg { width: 20px; height: 20px; }
 }
 @media print {
   .counter-detail { display: block; }

@@ -4,6 +4,7 @@ import { signOut } from "../access/actions";
 import type { staffSession } from "../access/session";
 import { may } from "../access/permissions";
 import { LanguageToggle, Text } from "./language";
+import { CounterSidebar } from "./counter-sidebar";
 
 type Session = NonNullable<Awaited<ReturnType<typeof staffSession>>>;
 
@@ -37,14 +38,15 @@ export function CounterDetail({ session, section, title, description, children }
   const heading = title ?? entry.label;
   const Icon = title === "Barcode labels" ? Tags : entry.icon;
   return <div className="shell counter-detail">
-    <aside className="sidebar no-print">
-      <Link href="/" className="brand detail-brand"><span className="monogram" aria-hidden="true">UC</span><span>Unique Collection<small><Text>Point of sale</Text></small></span></Link>
+    <CounterSidebar
+      brand={<Link href="/" className="brand detail-brand"><span className="monogram" aria-hidden="true">UC</span><span>Unique Collection<small><Text>Point of sale</Text></small></span></Link>}
+      store={<div className="store"><Store size={18} aria-hidden="true" /><span>{session.counter.name}<small>{session.staff.displayName}</small></span></div>}
+    >
       <nav className="counter-controls" aria-label="POS workspace">
         <Link href="/"><LayoutGrid size={17} aria-hidden="true" /> <Text>Checkout</Text></Link>
         <CounterLinks role={session.staff.role} active={section} />
       </nav>
-      <div className="store"><Store size={18} aria-hidden="true" /><span>{session.counter.name}<small>{session.staff.displayName}</small></span></div>
-    </aside>
+    </CounterSidebar>
     <div className="detail-workspace">
       <header className="topbar no-print">
         <div><Link href="/"><Text>Checkout</Text></Link><ChevronRight size={15} aria-hidden="true" /><strong><Text>{heading}</Text></strong></div>
